@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.6.1 — 2026-12-29
+
+The 0.6.0 files on PyPI were yanked. Users of 0.5.2 can upgrade directly.
+
+### Added
+
+- Experimental handwriting recognition with Mask R-CNN and MC2 on ONNX Runtime. Use `handwritten=True` or `--handwritten` for images and PDFs, or `read_handwritten_line` and `read_handwritten_lines` for cropped lines. The base package downloads these weights only on demand.
+- Automatic device selection, `strict_gpu=True` and `OCRPipeline.runtime_info()` for inspecting active providers and the printed text decoder. The CLI supports `--cpu`, `--strict-gpu`, `--decoder` and `--unwarp`.
+- Native wheels with version 0.2.2 of the Rust beam decoder for Linux x86-64, Windows x64 and macOS ARM64. The Windows Python wheel and universal wheel use the Python decoder.
+
+### Changed
+
+- The default `gpu="auto"` uses CUDA when a working provider is available and otherwise selects CPU. Set `gpu=False` for CPU-only execution. The GPU extra supplies additional runtime dependencies on supported systems.
+- Group compatible SVTR inputs for batching and reuse ONNX sessions. Limit automatic PDF and directory parallelism when using CUDA.
+- Verify handwriting files against the bundled manifest. Windows x64 installations use a pinned external `msvc-runtime` dependency. Occular wheels no longer include Microsoft runtime DLLs or a startup hook.
+
+### Fixed
+
+- Protect input files and existing CLI outputs, report invalid arguments and return a failing exit code on processing errors.
+- Apply orientation and unwarping to rasterized PDF pages, preserve text-layer order and page alignment, and avoid unsafe worker spawning in unguarded scripts and background threads.
+- Honor explicit pipeline settings. Synchronize lazy model initialization, detect cycles between registry factories and handle concurrent CUDA reading-order requests.
+- Check stored language-model arrays for corruption and propagate inference failures instead of returning incomplete recognition results.
+
+### Known limitations
+
+- Handwriting mode treats the whole page as handwritten. It may omit or duplicate lines, especially on mixed pages. A first page requires about 1.3 GB of additional downloads.
+- Apple Silicon uses CPU inference. Binary dependency availability depends on Python and OS versions. On Windows without a system runtime, import Occular before other native libraries that require the runtime.
+
 ## 0.5.2
 
 - Add the opt-in experimental RU/EN recognizer `svtr_lcnet_wsp`, using the exact 385-parameter SE correction from the WSP study. CPU only; GPU and multilingual combinations fail explicitly.

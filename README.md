@@ -4,56 +4,51 @@
 
 ## 📖 [Read the Wiki](https://github.com/Bodhi42/Occular-ocr/wiki) · [Вики на русском](https://github.com/Bodhi42/Occular-ocr/wiki/Home-RU)
 
-**State-of-the-art OCR for Russian documents — with a zero-compilation install.**
+**Russian document OCR for images and PDFs**
 
-[![Version: 0.5.2](https://img.shields.io/badge/version-0.5.2-2f5ff0.svg)](CHANGELOG.md)
-[![Code License: Apache 2.0](https://img.shields.io/badge/Code-Apache%202.0-2f5ff0.svg)](LICENSE)
-[![Weights: OpenRAIL-M](https://img.shields.io/badge/Weights-AI%20Pubs%20OpenRAIL--M-e0533a.svg)](WEIGHTS_LICENSE.md)
+[![Version: 0.6.1](https://img.shields.io/badge/version-0.6.1-2f5ff0.svg)](https://github.com/Bodhi42/Occular-ocr/blob/main/CHANGELOG.md)
+[![Code License: Apache 2.0](https://img.shields.io/badge/Code-Apache%202.0-2f5ff0.svg)](https://github.com/Bodhi42/Occular-ocr/blob/main/LICENSE)
+[![Weights: OpenRAIL-M](https://img.shields.io/badge/Weights-AI%20Pubs%20OpenRAIL--M-e0533a.svg)](https://github.com/Bodhi42/Occular-ocr/blob/main/WEIGHTS_LICENSE.md)
 [![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-16181d.svg)](#installation)
-[![pip install — no compiler](https://img.shields.io/badge/install-pure%20pip%20·%20no%20compiler-0f9d58.svg)](#installation)
+[![pip install](https://img.shields.io/badge/install-pip-0f9d58.svg)](#installation)
 
-<sub>🇬🇧 **English** &nbsp;·&nbsp; <a href="#russian">🇷🇺 Русский</a></sub>
+<sub>🇬🇧 **English** &nbsp;·&nbsp; <a href="#русская-версия">🇷🇺 Русский</a></sub>
 
 </div>
 
-Occular-OCR is a document OCR library purpose-built for **Russian**. It pairs a DBNet text detector with an
-SVTR recognizer and a beam-search decoder guided by a Russian language model — and reads Russian
-documents **markedly better than existing open-source OCR**, especially the hard stuff: forms,
-certificates, bank statements, IDs, receipts.
+Occular-OCR reads Russian and English documents, including receipts, forms and multi-column scans.
+It combines DBNet line detection with SVTR recognition and a language model. Install with
+`pip install occular-ocr` and call `ocr("document.jpg")`. A GPU is optional.
 
-It installs with a single `pip install` on Windows, Linux and macOS — **no C/C++ toolchain, no CUDA,
-nothing to build.**
+[Quick start](#quick-start) · [Handwriting (Experimental)](#handwriting-experimental) · [Command line](#command-line)
 
 ---
 
 ## See it in action
 
-📖 [See it in action — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/Home#document--result)
+📖 [See it in action — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/Home#from-receipt-to-text)
 
 <p align="center">
-  <img src="assets/demo_passport.png" width="24%" alt="Detected lines on a specimen passport">
-  <img src="assets/demo_2ndfl.png"    width="24%" alt="Detected lines on a synthetic income certificate">
-  <img src="assets/demo_book.png"     width="24%" alt="Detected lines on a printed book page">
+  <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/demo_passport.png" width="24%" alt="Detected lines on a specimen passport">
+  <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/demo_2ndfl.png"    width="24%" alt="Detected lines on a synthetic income certificate">
+  <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/demo_book.png"     width="24%" alt="Detected lines on a printed book page">
 </p>
 <p align="center">
-  <img src="assets/demo_schet.png"    width="37%" alt="Detected lines on a synthetic VAT invoice">
-  <img src="assets/demo_invoice.png"  width="37%" alt="Detected lines on a synthetic payment invoice">
+  <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/demo_schet.png"    width="37%" alt="Detected lines on a synthetic VAT invoice">
+  <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/demo_invoice.png"  width="37%" alt="Detected lines on a synthetic payment invoice">
 </p>
 
 <p align="center"><sub>Detected text lines on <b>synthetic / specimen / public-domain</b> documents — a passport, a tax certificate, a printed book page, a VAT invoice, a payment invoice.</sub></p>
 
 ## Why Occular-OCR
 
-Occular-OCR is built for Russian and reads it dramatically better than existing open-source OCR:
-**~35 % fewer word errors than the next-best open-source engine** in an end-to-end benchmark, and
-ranking **#1** against large vision-language models and other leading OCR engines on a page-level
-document benchmark. The gap is widest exactly where general-purpose OCR struggles: dense forms,
-certificates, invoices and IDs.
+The OpenDocs chart compares character error rates on the same 113 pages.
+It records an earlier printed OCR benchmark. It does not measure this release or handwriting.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark_opendocs_dark.png">
-    <img src="assets/benchmark_opendocs.png" width="90%" alt="opendocs page-level benchmark — Occular-OCR ranks #1 by character error rate against large vision-language models, Yandex Vision, Surya, Tesseract, RapidOCR and others">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/benchmark_opendocs_dark.png">
+    <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/benchmark_opendocs.png" width="90%" alt="opendocs page-level benchmark — Occular-OCR ranks #1 by character error rate against large vision-language models, Yandex Vision, Surya, Tesseract, RapidOCR and others">
   </picture>
 </p>
 <p align="center"><sub>Character error rate (per-page mean, capped) on <b>113 real Russian document pages</b>, scored against an independent, per-page ground truth built with Fable. Lower is better.</sub></p>
@@ -61,87 +56,103 @@ certificates, invoices and IDs.
 The pages are a cross-section of everyday Russian paperwork — powers of attorney, bank
 statements, invoices and VAT invoices, passports and IDs, contracts, certificates, applications
 and receipts. Because every page is a genuine document carrying private individuals' personal
-data, **the benchmark itself is not published.** That is also exactly why it matters: these are
-real, in-the-wild production documents, so the numbers reflect how OCR actually behaves on live
-document workloads far better than any synthetic or public dataset can.
+data, **the benchmark itself is not published.**
 
-- **Russian-first accuracy.** Trained and tuned on Russian document data. Where other engines guess,
-  Occular-OCR reads.
-- **Beam + language model, on by default.** A Russian n-gram language model cuts word errors
-  ~18–25 % over plain greedy decoding — with **no model retraining**, just better decoding.
-- **Fast by default.** The default recognizer (`svtr_lcnet`) reads a dense page about **5× faster**
-  on CPU than the previous one while keeping 99.6 % of its accuracy. The larger model is still one
-  argument away: `recognizer="svtr_t"`.
+- **Russian language model.** The default beam decoder uses word context. Use `lm=False` for greedy decoding.
+- **Two printed recognizers.** The compact `svtr_lcnet` is the default. Select `recognizer="svtr_t"` for the larger model.
 - **Handles sideways pages.** Turn on `orientation=True` and Occular detects a 0/90/180/270°
   rotation and straightens the page before reading it — for phone photos and bulk scans that come
   in rotated. Off by default; it only rotates when it is confident.
-- **Installs anywhere, no compiler.** The decoder is pure Python end to end, so you get top-tier
-  decoding quality with **zero native dependencies**.
-- **CPU-first, GPU-ready.** Every model is ONNX and runs on CPU out of the box; set `gpu=True` to run the same models on CUDA through ONNX Runtime — no PyTorch.
+- **No decoder build step.** Compatible platform wheels include Rust. The universal wheel uses Python.
+- **Automatic device selection.** Occular uses CUDA when available and otherwise runs on CPU.
 - **Batteries included.** Images and PDF, folder → `.txt`, tables (Markdown or cell by cell), reading
-  order, automatic deskew, and multi-page work spread across all CPU cores.
+  order, automatic deskew, and multi-page work spread across CPU workers.
 
 ---
 
 ## Installation
 
-📖 [Installation — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/Getting-started#install)
+📖 [Installation — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/Getting-started#installation)
 
 ```bash
 pip install occular-ocr
 ```
 
-That's it. No build tools, no CUDA. Model weights download automatically on first use and are cached
-locally. Every dependency installs from a prebuilt wheel — nothing is compiled — on:
+Use a fresh virtual environment. For a compiler-free start, we recommend **64-bit CPython 3.12**.
+Model files download from Hugging Face on first use. Compatible wheels include version 0.2.2 of the native Rust decoder.
+You do not need a Rust toolchain or a separate decoder package.
 
-- Linux x86_64 and aarch64 (glibc 2.28+: Ubuntu 18.10+, Debian 10+, RHEL 8+);
-- Windows x64;
-- macOS 11+ on Apple silicon and Intel. ONNX Runtime limits newer Pythons: Python 3.13 needs
-  macOS 13+, Python 3.14 needs Apple silicon with macOS 14+ (no Intel build); use Python ≤ 3.12 on
-  older Macs.
+| Native wheel | Verified configuration |
+|---|---|
+| Linux x86_64, manylinux 2.28 (glibc ≥ 2.28) | CPython 3.12 |
+| Windows x64 | CPython 3.13 |
+| macOS ARM64, Apple Silicon | macOS 15.5, CPython 3.12, CPU |
 
-On 64-bit Windows nothing else is needed: the Windows wheel carries the Microsoft Visual C++ runtime that
-ONNX Runtime, PyMuPDF and pyclipper need, and uses it only when Windows has no copy of its own.
+The package declares Python ≥ 3.8. The `cp38-abi3` tag and macOS 11 deployment target describe
+the extension. Dependencies can require a newer OS or Python. On ARM Macs with Python 3.8,
+pip needed a source build of PyYAML. The Windows x64 Python wheel and universal wheel use
+the Python decoder when no compatible extension is available. Other architectures depend on
+third-party wheels. Windows ARM is untested here. To forbid source builds, pass `--only-binary=:all:`
+to pip. Installation fails if a required wheel is missing.
 
-Python 3.8–3.14; Python 3.15 is not supported yet (no ONNX Runtime build). Old pip versions don't
-recognise current Linux wheels — on Ubuntu 20.04 and similar the bundled pip 20 reports "No matching
-distribution found for onnxruntime"; run `python -m pip install -U pip` first.
-
-Windows on ARM is not supported (several dependencies have no ARM builds). If pip ever starts compiling
-something, `pip install --only-binary=:all: occular-ocr` makes it use the newest prebuilt version instead.
+On Windows x64, pip installs a pinned `msvc-runtime` for CPython 3.8–3.14.
+If the system runtime is missing, import `occular` before ONNX Runtime or PyTorch.
+Occular loads verified files by absolute path, without a startup hook. Avoid sharing
+a `pip --user` installation between Python versions.
 
 ### GPU (optional)
 
 📖 [GPU (optional) — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/Performance-and-GPU#have-an-nvidia-gpu)
 
-Every model is ONNX; on GPU the same files run on CUDA through ONNX Runtime, so there are no extra
-weights and no PyTorch. On Linux and Windows the base install already uses the GPU build of ONNX
-Runtime (it runs on CPU just as fast when there is no GPU). The extra only adds the CUDA and cuDNN
-libraries from pip, so you need nothing but an NVIDIA driver:
+On Linux x86_64 and Windows x64 with Python ≥ 3.10 the base package uses `onnxruntime-gpu`
+without installing CUDA or cuDNN. To get those libraries from pip, use the following command
+with a compatible NVIDIA driver. Apple Silicon uses CPU.
 
 ```bash
-pip install "occular-ocr[gpu]"    # CUDA + cuDNN from pip; no system CUDA needed
+pip install "occular-ocr[gpu]"
 ```
 
-Then pass `gpu=True` (see below). If CUDA can't be loaded, Occular says why once and runs on CPU.
-TF32 is disabled on GPU, so the text matches the CPU path.
+By default, `gpu="auto"` checks the provider on the first model. An unavailable CUDA installation selects CPU quietly. Use `gpu=False` to skip CUDA or `gpu=True` to warn once on fallback.
+TF32 is disabled to reduce numerical differences from CPU inference.
 
-ONNX Runtime 1.27 and newer is built for CUDA 13 and needs an NVIDIA driver that supports CUDA 13. With
-an older driver (CUDA 12.x) it falls back to CPU; keep the last CUDA 12 build instead:
-`pip install "onnxruntime-gpu[cuda,cudnn]<1.27"`.
+Pass `strict_gpu=True` with the default or `gpu=True` to `OCRPipeline`, `ocr` or `ocr_detailed` to raise an error if
+a requested CUDA session cannot start. Call `pipe.runtime_info()` after processing a page to see
+the active providers and options for each loaded model. Lazy models appear once used.
+A CUDA session can still run individual operations on CPU.
+
+The driver must support the CUDA version used by the installed runtime. A graphics card alone
+is insufficient. `strict_gpu=True` conflicts with `gpu=False`. The beam decoder runs on CPU.
+A table with only one row or column can also use a dedicated CPU merge session.
+
+```python
+from occular import OCRPipeline
+
+pipe = OCRPipeline()
+pipe.process_image("document.jpg")
+info = pipe.runtime_info()
+print(info["requested_device"], info["active_device"], info["fallback_reason"])
+print(info["sessions"], info["decoder"]["active"])
+```
 
 ---
 
 ## Quick start
 
-📖 [Quick start — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/Getting-started#read-the-supplied-image)
+📖 [Quick start — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/Getting-started#read-the-sample-image)
+
+Use your own images, PDF and input directory in the examples below.
 
 ```python
 from occular import ocr
 
-text = ocr("document.png")        # an image, or a "scan.pdf"
+text = ocr("document.jpg")
 print(text)
+
+pages = ocr("document.pdf")
+print(pages)
 ```
+
+An image returns a string. A PDF returns a list of strings in page order.
 
 Line-level output with coordinates and confidence:
 
@@ -158,13 +169,42 @@ A whole folder → text files, from the command line:
 ocr ./scans ./out          # writes ./out/<name>.txt for every image/PDF
 ```
 
-> First run downloads the model weights automatically (and caches them). No build tools, no CUDA.
+## Handwriting (Experimental)
+
+The base installation includes MC2 via ONNX Runtime. Handwriting is off by default.
+It runs on CPU and has been tested with CUDA on Linux. No PyTorch or additional extra is required.
+
+```python
+from occular import ocr, read_handwritten_line, read_handwritten_lines
+
+text = ocr("handwritten.jpg", handwritten=True)
+print(text)
+line = read_handwritten_line("line.png")
+texts = read_handwritten_lines(["line1.png", "line2.png"])
+print(line, texts)
+```
+
+```bash
+ocr handwritten.jpg --handwritten
+ocr handwritten.pdf --handwritten --workers 1 --json
+```
+
+`handwritten=True` selects the handwriting pipeline for the **entire page**.
+It does not separate printed and handwritten regions. Printed text can be lost on mixed pages.
+PDF pages are rasterized even with a text layer and processed sequentially. Leave printed-only
+options such as `tables`, `orientation`, `unwarp`, `languages` and `decoder` at their defaults.
+Some lines may be missed, duplicated or split incorrectly. Generation stops at 128 tokens per line.
+Detailed output has a `detection_score` and `confidence=None`.
+
+The first page call downloads about **1.3 GB** of [ONNX resources](https://huggingface.co/Shivin11/occular-ocr/tree/main/handwritten/mc2-r864-e40-onnx-v1/).
+Pre-cropped lines need about 1.13 GB and skip the detector. The batch result follows input order.
+The loader checks SHA256 and reuses the local cache. Printed OCR never requests these files.
 
 ## Configuration
 
-📖 [Configuration — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/Python-API#a-reusable-reader-with-settings)
+📖 [Configuration — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/Python-API#configure-a-reusable-pipeline)
 
-All behaviour is controlled by `Settings` (or the equivalent keyword arguments on `ocr`). Print the
+Explicit keywords override individual fields in `OCRPipeline(settings, ...)`. Use the pipeline for `detector` and `unwarp`. The short calls accept a subset. Print the
 current defaults at any time:
 
 ```python
@@ -174,8 +214,11 @@ print(Settings())
 
 | Setting | Default | What it does |
 |---|---|---|
-| `num_threads` | `None` | CPU threads per page. `None` → `min(cores, 8)`; beyond ~16 a single page gets no faster. For many pages use `workers`. |
-| `gpu` | `False` | Run on **GPU (CUDA via ONNX Runtime)**. CUDA libraries: `occular-ocr[gpu]`; falls back to CPU if unavailable. |
+| `num_threads` | `None` | CPU threads per page. `None` → `min(cores, 8)`. For many pages use `workers`. |
+| `strict_gpu` | `False` | Require CUDA with `gpu="auto"` or `True`. |
+| `decoder` | `"auto"` | Language model decoder. Also accepts `"rust"` and `"python"`. |
+| `handwritten` | `False` | Experimental whole-page MC2 mode. |
+| `gpu` | `"auto"` | Prefer available CUDA. `False` forces CPU. `True` requests CUDA with a warning on fallback. `strict_gpu=True` requires CUDA and conflicts with `gpu=False`. |
 | `orientation` | `False` | Detect a 0/90/180/270° page rotation and straighten it before detection — for phone photos and bulk scans that arrive sideways. Applied only when the model is at least 0.8 confident. |
 | `deskew` | `True` | Auto-correct skewed scans (a few degrees) before detection. |
 | `unwarp` | `False` | Neural dewarping (UVDoc, ONNX) for curved or photographed pages. `True` → dewarp only when the text then reads better (each page is recognized twice, ~2× time); `"always"` → always dewarp, without the check (hurts flat pages). The model is downloaded on first use. |
@@ -184,18 +227,22 @@ print(Settings())
 | `tables` | `False` | Find tables and put the recognized lines into their cells; in plain text tables come out as Markdown tables. See [Tables](#tables). |
 | `languages` | `None` | Text language(s). `None` → Russian/English. A list of codes (e.g. `["uk"]`) or `"auto"` enables the multilingual model (12 more Cyrillic-script languages). See [Languages](#languages). |
 | `detector` | `None` | Explicit detector name. `None` → default. |
-| `recognizer` | `None` | Recognizer architecture: `"svtr_lcnet"` (default — light, ~5× faster on CPU) or `"svtr_t"` (the larger model). Both run on CPU and GPU. |
+| `recognizer` | `None` | Recognizer architecture: `"svtr_lcnet"` (default) or `"svtr_t"` (the larger model). Both run on CPU and GPU. The optional `"svtr_lcnet_wsp"` requires RU/EN and CPU. |
 
 ### Full pipeline with every setting
 
-📖 [Full pipeline with every setting — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/Python-API#a-reusable-reader-with-settings)
+📖 [Full pipeline with every setting — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/Python-API#configure-a-reusable-pipeline)
 
 ```python
 from occular import OCRPipeline, Settings
 
 pipe = OCRPipeline(Settings(
     num_threads=8,        # CPU threads per page (None -> min(cores, 8))
-    gpu=False,            # True -> CUDA via ONNX Runtime (CUDA libs: occular-ocr[gpu])
+    gpu="auto",           # prefer CUDA when available
+    strict_gpu=False,
+    decoder="auto",
+    handwritten=False,
+    languages=None,
     orientation=False,    # detect 0/90/180/270 rotation and straighten the page
     deskew=True,          # auto-correct skewed scans
     unwarp=False,         # dewarp curved/photo pages: True -> only when it reads better, "always" -> always
@@ -215,6 +262,9 @@ result = pipe.process_image("document.png")
 📖 [PDF: render DPI and parallel workers — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/PDFs-and-coordinates)
 
 ```python
+from occular import OCRPipeline
+
+pipe = OCRPipeline()
 pages = pipe.process_pdf(
     "document.pdf",
     dpi=300,          # render resolution for scanned PDFs (default 300)
@@ -223,22 +273,25 @@ pages = pipe.process_pdf(
 )
 ```
 
-Pages are processed by separate worker processes taking pages from a shared queue, so many cores are
-actually used. Each worker loads its own copy of the models (~1.1 GB of RAM per worker, ~0.26 GB of it shared libraries). On a 64-core
-machine, a 512-page scanned PDF goes at ~3 pages/s with 16–128 workers versus 0.57 with one. The
-processes need the usual guard in your script — without it occular falls back to threads (up to 8) and
-warns once:
+With an active CUDA detector, `workers=None` reuses the current pipeline for all pages.
+Explicitly requesting multiple processes creates additional CUDA sessions and uses more VRAM.
+
+CPU workers can each hold their own models. Use `workers=1` to limit memory.
+Guard multiprocessing entry points in scripts. Occular can fall back to threads
+when safe process creation is unavailable.
 
 ```python
+from occular import OCRPipeline
+
 if __name__ == "__main__":
-    pages = pipe.process_pdf("document.pdf", workers=16)
+    pages = OCRPipeline().process_pdf("document.pdf", workers=2)
 ```
 
 | PDF option | Default | What it does |
 |---|---|---|
 | `dpi` | `300` | Render resolution for scanned PDFs. Lower to `200` for speed on large batches. |
 | `force_ocr` | `False` | OCR even PDFs that already contain a text layer. |
-| `workers` | `None` | Pages in parallel, as worker processes. `None` → auto by cores and free memory, up to 16; `1` → sequential; any larger number is honoured. |
+| `workers` | `None` | `None` uses one pipeline on CUDA or up to 16 workers based on CPU cores and free RAM. Use `1` for sequential execution or set a larger worker count. |
 
 ### One-liners
 
@@ -247,7 +300,7 @@ if __name__ == "__main__":
 ```python
 from occular import ocr
 
-ocr("document.png")                 # CPU (default), full quality
+ocr("document.png")                 # automatic device selection
 ocr("document.png", gpu=True)       # GPU: CUDA via ONNX Runtime (CUDA libs: occular-ocr[gpu])
 ocr("document.png", lm=False)             # fast greedy mode, no LM download
 ocr("document.png", deskew=False)         # skip deskew
@@ -299,21 +352,38 @@ ocr ./scans                    # .txt next to the source files
 ocr document.png --out result.json
 ```
 
+The CLI keeps existing files on reruns. Folder collisions use file.png.txt, file.png.2.txt and so on. Choose an unused --out path. Saving requires hard link support.
+
 `ocr` is installed as a console command; `python -m occular <args>` is equivalent.
 
 | Flag | Default | What it does |
 |---|---|---|
-| `--gpu` | off | Run on GPU (CUDA via ONNX Runtime; CUDA libs: occular-ocr[gpu]). |
+| `--gpu` | off | Explicitly request CUDA. Warn if unavailable. By default the selection is automatic. |
+| `--handwritten` | off | Experimental MC2. Sequential processing only. |
+| `--cpu` | off | Use CPU only. Incompatible with `--gpu` and `--strict-gpu`. |
 | `--languages L` / `--lang L` | ru/en | Text language(s), comma-separated (`uk`, `ru,kk`), or `auto`. |
 | `--orientation` | off | Detect and straighten 0/90/180/270° page rotation. |
 | `--tables` | off | Find tables: Markdown tables in the text output, cells and structure in JSON. |
 | `--no-reading-order` | off | Print lines top to bottom instead of in reading order. |
-| `--model M` | `svtr_lcnet` | Recognizer architecture: `svtr_lcnet` or `svtr_t`. |
+| `--model M` | `svtr_lcnet` | `svtr_lcnet`, `svtr_t` or `svtr_lcnet_wsp` (CPU only). |
 | `--dpi N` | `300` | PDF render resolution. |
 | `--force-ocr` | off | OCR even vector PDFs. |
 | `--workers N` | auto | Pages in parallel, as worker processes (~1.1 GB each), for a PDF and for a whole folder (all files and PDF pages share one queue). |
-| `--out FILE` | — | Save a single file's structured results to JSON. |
+| `--out FILE` / `--output FILE` / `-o FILE` | — | Save JSON to a new file. Existing paths are refused. |
 | `--json` | off | Print full JSON (with coordinates) to stdout. |
+| `--strict-gpu` | off | Request CUDA and report provider failures instead of falling back to CPU. |
+| `--decoder auto/python/rust` | auto | Select the language model decoder. |
+| `--unwarp auto/always` | off | Compare the original and UVDoc candidates or always use the corrected one. |
+
+For a folder, a unique stem keeps `name.txt` only when the path is free.
+Shared stems (case insensitive) and occupied destinations use e.g. `act.pdf.txt` and `act.png.txt`.
+Reserved or existing names in this group get a number starting with `act.pdf.2.txt`.
+A failed file leaves any earlier result in place. Check stderr and the exit code
+(1 on initialization or processing failure, 2 on argument parsing errors). Use either `--json` or `--out` for a single file.
+
+Auto uses one worker with active CUDA sessions. Explicit worker counts can replicate models.
+Page corrections apply to images and OCR-rendered PDF pages. OCR coordinates refer to pixels
+in the chosen corrected image. Text-layer pages retain PDF points unless forced through OCR.
 
 ### Reading order
 
@@ -322,7 +392,7 @@ ocr document.png --out result.json
 On by default (`reading_order=True`): lines come out in reading order, so multi-column pages are read
 column by column, not across. occular finds the layout regions of the page (`LayoutDetector`), puts
 each line into the text region that covers most of it (more than 30 %) — a line that no region covers
-becomes its own object — and a small trained model (ONNX on CPU, ~5 ms per page) puts the regions and
+becomes its own object — and a small trained model (ONNX) puts the regions and
 these lines in order; inside a region lines go top to bottom. The weights (~55 MB) are downloaded on
 first use (or ahead of time with `download_reading_order()`). Lines and their text do not depend on
 the order; each line also gets `layout_region` (index or `None`) and `layout_label`.
@@ -338,9 +408,8 @@ different blocks that come in the right order):
 ```python
 from occular import OCRPipeline
 
-pipe = OCRPipeline()                          # reading order by layout regions
-pipe = OCRPipeline(reading_order=False)       # plain top to bottom, no layout models
-for line in OCRPipeline().process_image("page.png"):
+pipe = OCRPipeline()  # Use reading_order=False for top-to-bottom order.
+for line in pipe.process_image("page.png"):
     print(line["layout_label"], line["text"])
 ```
 
@@ -349,13 +418,13 @@ two columns, the lines of those columns are read top to bottom together; when re
 order rests on single lines. Separate documents photographed in one frame are not told apart.
 Text-layer PDF pages keep the order of their text layer.
 
-> 📓 Everything above is also in a runnable notebook: **[`examples.ipynb`](examples.ipynb)**.
+> 📓 Earlier examples are available in the notebook: **[`examples.ipynb`](https://github.com/Bodhi42/Occular-ocr/blob/main/examples.ipynb)**.
 
 ---
 
 ## Layout regions
 
-📖 [Layout regions — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/Layout-and-reading-order#find-page-areas-for-your-app)
+📖 [Layout regions — Wiki](https://github.com/Bodhi42/Occular-ocr/wiki/Layout-and-reading-order#get-page-regions-for-your-application)
 
 `LayoutDetector` returns the regions of a page — box, confidence and label — as a geometric basis
 for reading order and downstream processing:
@@ -372,7 +441,7 @@ for r in layout.regions:                        # sorted by score
 layout.to_dict()                                 # {"width", "height", "regions": [{"bbox", "score", "label", "label_id"}]}
 ```
 
-The model is a D-FINE-S detector (ONNX, CPU, ~0.3 s per page at 4 threads; weights ~42 MB,
+The model is a D-FINE-S detector (ONNX, weights ~42 MB,
 downloaded on first use). It predicts one of 18 labels: `Caption`, `Code`, `Equation`, `Figure`,
 `Footnote`, `Form`, `ListItem`, `PageFooter`, `PageHeader`, `Picture`, `SectionHeader`, `Table`,
 `TableOfContents`, `Text`, `TextInlineMath`, `stamp`, `signature`, `handwritten_text`. Regions below
@@ -416,8 +485,8 @@ its top-left slot. On the command line: `ocr invoice.png --tables`.
 `TableRecognizer` is the low-level part — the grid and merged cells without text:
 
 ```python
-import cv2
 from occular import TableRecognizer
+import cv2
 
 tr = TableRecognizer()
 page = cv2.imread("report.png")
@@ -429,16 +498,19 @@ for t in tr(page):
 
 Detection, the row/column grid and merged cells all run on ONNX (CPU or `gpu=True`), with no extra
 dependencies. The detector returns one box per table (default threshold 0.75; `tr.detect(page, thr=...)`).
-Tables taller than half their width are read in overlapping horizontal strips, so long tables keep all
-their rows. On held-out real documents: detection F1 0.82, grid F1 0.92, merged cells F1 0.83.
+Tables taller than half their width are read in overlapping horizontal strips to reduce
+the risk of skipping rows. On held-out real documents: detection F1 0.82, grid F1 0.92, merged cells F1 0.83.
 
-## Optional: native decoder (faster)
+## Beam decoder
 
-The decoding stack is pure Python by default. An optional Rust module, `occular-decode`, is a
-drop-in accelerator: **byte-identical output**, but 5–13× faster per line and 17–48× per page, with
-lower memory. Once installed it is picked up automatically (pure Python stays as the fallback).
-Version 0.2.0 also keeps scaling under concurrent load: on a 64-core machine 16 parallel callers decode
-~49 000 lines/s (0.1.0: 13 000). Build/install instructions are in [`native/README.md`](native/README.md).
+Compatible native wheels include the Rust decoder (0.2.2) for printed OCR. With `decoder="auto"`,
+an absent extension selects Python. An incompatible extension triggers a warning.
+After processing a page, check `pipe.runtime_info()["decoder"]["active"]`.
+`pending` means that the language model has not loaded yet.
+
+`decoder="auto"` prefers Rust. Use `decoder="python"` for the reference implementation or
+`decoder="rust"` to require a compatible extension. `lm=False` and greedy-only languages
+skip beam decoding. Numeric scores and close hypotheses can differ between implementations.
 
 ---
 
@@ -453,9 +525,7 @@ image ─▶ deskew ─▶ DBNet detector ─▶ crops ─▶ SVTR recognizer �
 Optional steps plug into this chain: page rotation (`orientation`) and dewarping (`unwarp`) before
 detection; tables (`tables`) and reading order (`reading_order`) after
 recognition. The recognizer is a compact SVTR + CTC model exported to ONNX; the decoder is a CTC prefix
-beam search guided by a 4-gram Russian language model. The decoding stack — language model and beam
-search alike — is **pure Python** by default, which is what keeps `pip install` friction-free on every
-platform; the optional Rust decoder gives the same output faster.
+beam search guided by a 4-gram Russian language model. The same weights work with both beam decoders.
 
 ---
 
@@ -472,17 +542,16 @@ text = ocr("document.png", recognizer="svtr_lcnet_wsp", gpu=False)
 ```
 
 ```bash
-ocr document.png --model svtr_lcnet_wsp
+ocr document.png --model svtr_lcnet_wsp --cpu
 ```
 
 The strongest confirmed benefit is padding robustness, not general OCR
 improvement. CPU evaluation is supported; CUDA numerical equivalence has
 not passed validation. WSP accepts only RU/EN; multilingual routing and
-`languages="auto"` are rejected. The new checkpoint downloads only when
-selected and is not bundled with the wheel. Original preprocessing,
-batching, decoding, detector behavior and other recognizers are unchanged.
+`languages="auto"` are rejected. The WSP checkpoint downloads only when
+selected and is not bundled with the wheel.
 
-[Usage and limits](docs/weight-space-programming.md) ·
+[Usage and limits](https://github.com/Bodhi42/Occular-ocr/blob/main/docs/weight-space-programming.md) ·
 [Research materials and frozen reproduction](https://github.com/Bodhi42/Occular-ocr/tree/main/research/weight_space_programming)
 
 ## Models & weights
@@ -501,6 +570,16 @@ Weights are fetched automatically on first use and cached:
 | Language model | rescoring for the beam decoder |
 | Reading-order model *(optional)* | orders lines for multi-column layouts |
 | Layout detector D-FINE-S *(optional)* | page regions: box, score, label (`LayoutDetector`) |
+| Mask R-CNN and MC2 *(optional)* | detect and read handwritten lines |
+
+For offline use, run each required mode online with readable lines in each language.
+A PDF with a text layer may skip OCR and leave models uncached. Before disconnecting,
+test with `HF_HUB_OFFLINE=1` set before Python starts and reuse the same cache.
+For a prepared MC2 directory, set `OCCULAR_HANDWRITTEN_DIR`. Set `HF_HOME` before downloading to choose
+a cache directory. The Russian LM can also use a trusted `OCCULAR_LM_DIR` containing
+`compact_lm.npz` and `unigrams.txt` (one dictionary entry per line).
+There is no `dictionary` keyword in `ocr()`. Printed line confidence is an estimate.
+Handwriting exposes detection scores separately. See [the model repository](https://huggingface.co/Shivin11/occular-ocr).
 
 Inspect what's present locally:
 
@@ -513,11 +592,13 @@ model_info()
 
 ## Licensing
 
-- **Code — Apache License 2.0.** See [`LICENSE`](LICENSE).
-- **Model weights — Modified AI Pubs OpenRAIL-M.** See [`WEIGHTS_LICENSE.md`](WEIGHTS_LICENSE.md).
-  **Free** for individuals, researchers, the self-employed, non-profits, and small organizations
-  (under **20 000 000 ₽** annual revenue **and** fewer than **8** employees). Larger organizations
-  need a commercial license — **300 000 ₽ / year per organization**.
+- **Code — Apache License 2.0.** See [`LICENSE`](https://github.com/Bodhi42/Occular-ocr/blob/main/LICENSE).
+- **Model weights — Modified AI Pubs OpenRAIL-M.** See [`WEIGHTS_LICENSE.md`](https://github.com/Bodhi42/Occular-ocr/blob/main/WEIGHTS_LICENSE.md).
+  Free for personal non-commercial use, researchers and academics, self-employed individuals
+  without employees, non-profits and organizations below **both** thresholds (annual revenue
+  under **20 000 000 ₽** and fewer than **8** employees). Organizations at or above either threshold
+  need a commercial license for production (**300 000 ₽ per year per organization**).
+  This includes MC2, its Mask R-CNN detector and SVTR. Use restrictions and attribution apply.
   Commercial enquiries: **user26665@gmail.com** · Telegram **[@Bodhi_b](https://t.me/Bodhi_b)**.
 - **Exception — the page-orientation model** (`orientation_orinet_fp32.onnx`) is licensed under
   **Apache-2.0**, not OpenRAIL-M — free for any use, including commercial, attribution only.
@@ -534,27 +615,22 @@ model_info()
 }
 ```
 
-<a id="russian"></a>
-
 ---
 
 <div align="center">
 
-# Occular-OCR &nbsp;·&nbsp; 🇷🇺 Русская версия
+# Русская версия
 
-**Передовой OCR для русских документов — установка без компиляции.**
+**Распознавание русскоязычных документов в изображениях и PDF**
 
 </div>
 
-> 🇬🇧 English version is above · 🇷🇺 Ниже — то же самое по-русски.
+[English](#occular-ocr) · [Быстрый старт](#быстрый-старт) · [Рукопись (Experimental)](#рукопись-experimental) · [Командная строка](#командная-строка)
 
-Occular-OCR — библиотека OCR документов, созданная специально под **русский язык**. Связка:
-DBNet-детектор текста + SVTR-распознаватель + beam-декодер с языковой моделью — читает русские
-документы **заметно лучше существующего open-source OCR**, особенно сложное: формы, справки,
-банковские выписки, удостоверения, чеки.
-
-Ставится одной командой `pip install` на Windows, Linux и macOS — **без компилятора C/C++, без CUDA,
-ничего собирать не нужно.**
+Occular-OCR читает русские и английские документы, включая чеки, бланки и многоколоночные сканы.
+DBNet находит строки, SVTR распознаёт их, а языковая модель учитывает контекст.
+Установите библиотеку командой `pip install occular-ocr` и вызовите `ocr("document.jpg")`.
+Видеокарта необязательна.
 
 ---
 
@@ -563,28 +639,26 @@ DBNet-детектор текста + SVTR-распознаватель + beam-�
 📖 [Демонстрация — вики](https://github.com/Bodhi42/Occular-ocr/wiki/Home-RU#документ--результат)
 
 <p align="center">
-  <img src="assets/demo_passport.png" width="24%" alt="Строки на образце паспорта">
-  <img src="assets/demo_2ndfl.png"    width="24%" alt="Строки на синтетической справке о доходах">
-  <img src="assets/demo_book.png"     width="24%" alt="Строки на печатной книжной странице">
+  <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/demo_passport.png" width="24%" alt="Строки на образце паспорта">
+  <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/demo_2ndfl.png"    width="24%" alt="Строки на синтетической справке о доходах">
+  <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/demo_book.png"     width="24%" alt="Строки на печатной книжной странице">
 </p>
 <p align="center">
-  <img src="assets/demo_schet.png"    width="37%" alt="Строки на синтетическом счёте-фактуре">
-  <img src="assets/demo_invoice.png"  width="37%" alt="Строки на синтетическом счёте на оплату">
+  <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/demo_schet.png"    width="37%" alt="Строки на синтетическом счёте-фактуре">
+  <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/demo_invoice.png"  width="37%" alt="Строки на синтетическом счёте на оплату">
 </p>
 
 <p align="center"><sub>Найденные строки текста на <b>синтетических / образцовых / public-domain</b> документах — паспорт (образец), справка о доходах, книжная страница, счёт-фактура, счёт на оплату.</sub></p>
 
 ## Почему Occular-OCR
 
-Occular-OCR заточен под русский и читает его значительно лучше существующего open-source OCR:
-**~35 % меньше ошибок слов, чем ближайший open-source-движок** в сквозном бенчмарке, и **#1** против
-больших vision-language моделей и других ведущих OCR-движков на постраничном бенчмарке. Разрыв
-максимален там, где универсальный OCR буксует: плотные формы, справки, счета, удостоверения.
+График OpenDocs сравнивает долю ошибок в символах на одних и тех же 113 страницах.
+Это исторический тест печатного OCR. Он не измеряет качество этой версии или рукописи.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark_opendocs_dark.png">
-    <img src="assets/benchmark_opendocs.png" width="90%" alt="Постраничный бенчмарк opendocs — Occular-OCR на 1-м месте по ошибке символов против больших vision-language моделей, Yandex Vision, Surya, Tesseract, RapidOCR и других">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/benchmark_opendocs_dark.png">
+    <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/benchmark_opendocs.png" width="90%" alt="Постраничный бенчмарк opendocs — Occular-OCR на 1-м месте по ошибке символов против больших vision-language моделей, Yandex Vision, Surya, Tesseract, RapidOCR и других">
   </picture>
 </p>
 <p align="center"><sub>Ошибка символов (средняя по страницам, с отсечкой) на <b>113 реальных страницах русских документов</b>, против независимой постраничной эталонной разметки, сделанной с помощью Fable. Меньше — лучше.</sub></p>
@@ -592,25 +666,18 @@ Occular-OCR заточен под русский и читает его знач
 Страницы — срез повседневного российского документооборота: доверенности, банковские выписки,
 счета и счёта-фактуры, паспорта и удостоверения, договоры, свидетельства, заявления и чеки.
 Поскольку каждая страница — настоящий документ с персональными данными физлиц, **сам бенчмарк
-не публикуется.** В этом же и его ценность: это реальные боевые документы, поэтому цифры отражают
-работу OCR на живом документопотоке гораздо лучше, чем любой синтетический или публичный набор.
+не публикуется.**
 
-- **Точность под русский.** Обучен и настроен на русских документах. Там, где другие движки гадают,
-  Occular-OCR читает.
-- **Beam + языковая модель по умолчанию.** Русская n-gram языковая модель снижает ошибки слов на
-  ~18–25 % относительно жадного декодирования — **без дообучения модели**, просто лучше декодирование.
-- **Быстрый по умолчанию.** Распознаватель по умолчанию (`svtr_lcnet`) читает плотную страницу примерно
-  **в 5 раз быстрее** на CPU, чем прежний, сохраняя 99,6 % его точности. Крупная модель — одним
-  аргументом: `recognizer="svtr_t"`.
-- **Справляется со страницами боком.** Включи `orientation=True` — Occular определит поворот
+- **Русская языковая модель.** Декодер по умолчанию учитывает контекст. Для жадного декодирования укажите `lm=False`.
+- **Два печатных распознавателя.** По умолчанию работает компактная модель `svtr_lcnet`. Для более крупной модели укажите `recognizer="svtr_t"`.
+- **Справляется со страницами боком.** Включите `orientation=True` — Occular определит поворот
   0/90/180/270° и выпрямит страницу перед чтением: для фото с телефона и массовых сканов, приходящих
   повёрнутыми. По умолчанию выключено; поворачивает, только когда уверен.
-- **Ставится где угодно, без компилятора.** Декодер целиком на чистом Python — топовое качество декода
-  с **нулевыми нативными зависимостями**.
-- **Сначала CPU, GPU — по желанию.** Все модели — ONNX, работают на CPU из коробки; `gpu=True`
-  исполняет те же модели на CUDA через ONNX Runtime — без PyTorch.
+- **Без сборки декодера.** Совместимые платформенные wheel включают Rust. Универсальный wheel использует Python.
+- **Автоматический выбор устройства.** При доступной CUDA модели работают на GPU,
+  в остальных случаях на CPU.
 - **Всё в комплекте.** Картинки и PDF, папка → `.txt`, таблицы (Markdown или по ячейкам), порядок
-  чтения, автоматическое выпрямление наклона, многостраничная обработка на всех ядрах CPU.
+  чтения, автоматическое выпрямление наклона, многостраничная обработка в нескольких процессах на CPU.
 
 ---
 
@@ -622,44 +689,62 @@ Occular-OCR заточен под русский и читает его знач
 pip install occular-ocr
 ```
 
-И всё. Без сборочных инструментов, без CUDA. Веса моделей скачиваются автоматически при первом запуске
-и кэшируются. Все зависимости ставятся готовыми колёсами — ничего не компилируется — на:
+Используйте новое виртуальное окружение. Для установки без компиляции рекомендуем **64-битный CPython 3.12**.
+Веса скачиваются с Hugging Face при первом обращении. В совместимые платформенные пакеты встроен
+декодер на Rust версии 0.2.2. Отдельно устанавливать Rust или пакет декодера не нужно.
 
-- Linux x86_64 и aarch64 (glibc 2.28+: Ubuntu 18.10+, Debian 10+, RHEL 8+);
-- Windows x64;
-- macOS 11+ на Apple silicon и Intel. Новые Python ограничивает ONNX Runtime: Python 3.13 —
-  macOS 13+, Python 3.14 — только Apple silicon с macOS 14+ (сборки под Intel нет); на старых маках
-  подойдёт Python ≤ 3.12.
+| Нативный wheel | Проверенная конфигурация |
+|---|---|
+| Linux x86_64, manylinux 2.28 (glibc ≥ 2.28) | CPython 3.12 |
+| Windows x64 | CPython 3.13 |
+| macOS ARM64, Apple Silicon | macOS 15.5, CPython 3.12, CPU |
 
-На 64-битной Windows больше ничего ставить не нужно: колесо для Windows везёт с собой C++-рантайм
-Microsoft, нужный ONNX Runtime, PyMuPDF и pyclipper, и берёт его, только если в системе своего нет.
+Пакет объявляет Python ≥ 3.8. Тег `cp38-abi3` и минимальная версия macOS 11 относятся к расширению.
+Зависимости могут требовать более новую ОС или Python. На Mac ARM64 с Python 3.8
+pip собирал PyYAML из исходников. Резервный пакет Windows x64 и универсальный wheel
+используют Python при отсутствии совместимого расширения. Другие архитектуры зависят от
+доступности сторонних wheel. Windows ARM здесь не проверялась. Чтобы запретить сборку
+из исходников, передайте pip флаг `--only-binary=:all:`. Если нужного wheel нет, установка прервётся.
 
-Python 3.8–3.14; Python 3.15 пока не поддерживается (нет сборки ONNX Runtime). Старый pip не узнаёт
-современные Linux-колёса: на Ubuntu 20.04 и похожих встроенный pip 20 пишет «No matching distribution
-found for onnxruntime» — сначала `python -m pip install -U pip`.
-
-Windows на ARM не поддерживается (у части зависимостей нет сборок под ARM). Если pip всё же начал что-то
-компилировать, `pip install --only-binary=:all: occular-ocr` заставит его взять новейшую готовую версию.
+В Windows x64 pip устанавливает закреплённую версию `msvc-runtime` для CPython 3.8–3.14.
+Если системного Runtime нет, импортируйте `occular` до ONNX Runtime или PyTorch.
+Occular загружает проверенные файлы по абсолютным путям при импорте. Избегайте общей
+установки `pip --user` для нескольких версий Python.
 
 ### GPU (опционально)
 
 📖 [GPU (опционально) — вики](https://github.com/Bodhi42/Occular-ocr/wiki/Performance-and-GPU-RU#есть-nvidia-gpu)
 
-Все модели — ONNX; на GPU те же файлы исполняются на CUDA через ONNX Runtime, без отдельных весов и
-без PyTorch. На Linux и Windows базовая установка уже ставит GPU-сборку ONNX Runtime (без видеокарты
-она работает на CPU с той же скоростью). Экстра добавляет только библиотеки CUDA и cuDNN из pip —
-нужен лишь драйвер NVIDIA:
+На Linux x86_64 и Windows x64 с Python ≥ 3.10 базовая установка использует `onnxruntime-gpu`
+без установки CUDA и cuDNN. Для получения этих библиотек через pip нужен совместимый
+драйвер NVIDIA и следующая команда. На Apple Silicon используется CPU.
 
 ```bash
-pip install "occular-ocr[gpu]"    # CUDA + cuDNN из pip; системная CUDA не нужна
+pip install "occular-ocr[gpu]"
 ```
 
-Затем передай `gpu=True` (см. ниже). Если CUDA не загрузилась, Occular один раз скажет почему и
-продолжит на CPU. TF32 на GPU выключен, поэтому текст совпадает с CPU-путём.
+По умолчанию `gpu="auto"` проверяет провайдер первой модели. Если CUDA недоступна, используется CPU без предупреждения. При `gpu=True` библиотека один раз предупредит об откате.
+Для работы на CPU без проверки CUDA передайте `gpu=False`. TF32 отключён, чтобы уменьшить численные расхождения с CPU.
 
-ONNX Runtime 1.27 и новее собран под CUDA 13 и требует драйвер NVIDIA с поддержкой CUDA 13. Со старым
-драйвером (CUDA 12.x) он откатывается на CPU — поставь последнюю сборку под CUDA 12:
-`pip install "onnxruntime-gpu[cuda,cudnn]<1.27"`.
+Передайте `strict_gpu=True` с автоматическим выбором или `gpu=True` в `OCRPipeline`, `ocr` или `ocr_detailed`, чтобы получить
+исключение, если запрошенную CUDA-сессию не удалось создать. Вызовите `pipe.runtime_info()`
+после обработки страницы. Метод покажет провайдеры и параметры уже загруженных моделей.
+Ленивые модели появятся после первого использования. Отдельные операции CUDA-сессии
+могут выполняться на CPU.
+
+Драйвер должен поддерживать версию CUDA установленной сборки ONNX Runtime. Одной
+видеокарты недостаточно. `strict_gpu=True` несовместим с `gpu=False`. Beam-декодер печатного OCR работает на CPU.
+Для таблицы с одной строкой или колонкой объединение ячеек может выполняться на CPU.
+
+```python
+from occular import OCRPipeline
+
+pipe = OCRPipeline()
+pipe.process_image("document.jpg")
+info = pipe.runtime_info()
+print(info["requested_device"], info["active_device"], info["fallback_reason"])
+print(info["sessions"], info["decoder"]["active"])
+```
 
 ---
 
@@ -667,12 +752,19 @@ ONNX Runtime 1.27 и новее собран под CUDA 13 и требует д
 
 📖 [Быстрый старт — вики](https://github.com/Bodhi42/Occular-ocr/wiki/Getting-started-RU#распознайте-изображение-из-примера)
 
+В примерах ниже укажите пути к своим изображениям, PDF и папке с документами.
+
 ```python
 from occular import ocr
 
-text = ocr("document.png")        # картинка или "scan.pdf"
+text = ocr("document.jpg")
 print(text)
+
+pages = ocr("document.pdf")
+print(pages)
 ```
+
+Для изображения результатом будет строка, для PDF — список строк по порядку страниц.
 
 Построчный вывод с координатами и confidence:
 
@@ -689,13 +781,42 @@ for line in ocr_detailed("document.png"):
 ocr ./scans ./out          # пишет ./out/<имя>.txt для каждого изображения/PDF
 ```
 
-> Первый запуск сам скачает веса (и закэширует). Без сборочных инструментов, без CUDA.
+## Рукопись (Experimental)
+
+MC2 работает через ONNX Runtime и входит в базовую установку. По умолчанию режим выключен.
+Поддерживается CPU, на Linux проверена CUDA. PyTorch и дополнительные пакеты для рукописи не нужны.
+
+```python
+from occular import ocr, read_handwritten_line, read_handwritten_lines
+
+text = ocr("handwritten.jpg", handwritten=True)
+print(text)
+line = read_handwritten_line("line.png")
+texts = read_handwritten_lines(["line1.png", "line2.png"])
+print(line, texts)
+```
+
+```bash
+ocr handwritten.jpg --handwritten
+ocr handwritten.pdf --handwritten --workers 1 --json
+```
+
+`handwritten=True` включает рукописный режим для **всей страницы**. Он не разделяет
+печатные и рукописные области. В смешанном документе печатный текст может потеряться.
+Страницы PDF обрабатываются последовательно как изображения даже при наличии текстового слоя.
+Оставьте параметры печатного OCR, включая `tables`, `orientation`, `unwarp`, `languages` и `decoder`,
+по умолчанию. Возможны пропуски, дубли, ошибки пробелов и разбиения строк. Предел генерации —
+128 токенов на строку. В подробном результате есть `detection_score`, а `confidence=None`.
+
+Для первой страницы потребуется около **1,3 ГБ** [ресурсов ONNX](https://huggingface.co/Shivin11/occular-ocr/tree/main/handwritten/mc2-r864-e40-onnx-v1/).
+Для готовых строк достаточно 1,13 ГБ без детектора. Порядок результатов соответствует входному списку.
+Загрузчик проверяет SHA256 и повторно использует кэш. При печатном OCR эти веса не скачиваются.
 
 ## Настройки
 
 📖 [Настройки — вики](https://github.com/Bodhi42/Occular-ocr/wiki/Python-API-RU#переиспользуемый-конвейер-с-настройками)
 
-Всё поведение задаётся через `Settings` (или эквивалентные именованные аргументы `ocr`). Посмотреть
+Явные аргументы `OCRPipeline(settings, ...)` заменяют отдельные настройки. Для `detector` и `unwarp` используйте конвейер. Короткие вызовы поддерживают часть параметров. Посмотреть
 текущие дефолты можно в любой момент:
 
 ```python
@@ -705,8 +826,11 @@ print(Settings())
 
 | Настройка | По умолчанию | Что делает |
 |---|---|---|
-| `num_threads` | `None` | CPU-потоков на страницу. `None` → `min(ядра, 8)`; больше ~16 одна страница быстрее не идёт. Для многих страниц — `workers`. |
-| `gpu` | `False` | Гонять на **GPU (CUDA через ONNX Runtime)**. Библиотеки CUDA — `occular-ocr[gpu]`; при отсутствии — откат на CPU. |
+| `num_threads` | `None` | CPU-потоков на страницу. `None` → `min(ядра, 8)`. Для многих страниц — `workers`. |
+| `gpu` | `"auto"` | CUDA при наличии. `False` задаёт CPU. `True` предупреждает при откате. `strict_gpu=True` требует CUDA и несовместим с `gpu=False`. |
+| `strict_gpu` | `False` | Требовать CUDA при `gpu="auto"` или `True`. |
+| `decoder` | `"auto"` | Декодер языковой модели. Также `"rust"` и `"python"`. |
+| `handwritten` | `False` | Экспериментальный режим MC2 для всей страницы. |
 | `orientation` | `False` | Определять поворот страницы 0/90/180/270° и выпрямлять до детекции — для фото с телефона и массовых сканов, приходящих боком. Срабатывает только при уверенности модели ≥ 0.8. |
 | `deskew` | `True` | Автовыпрямление наклонённых сканов (несколько градусов) перед детекцией. |
 | `unwarp` | `False` | Нейро-расправление изгиба (UVDoc, ONNX) для изогнутых и сфотографированных страниц. `True` → расправлять, только если текст так читается лучше (страница распознаётся дважды, время ~×2); `"always"` → расправлять всегда, без проверки (вредит плоским страницам). Модель качается при первом использовании. |
@@ -715,7 +839,7 @@ print(Settings())
 | `tables` | `False` | Находить таблицы и раскладывать распознанные строки по ячейкам; в обычном тексте таблицы выводятся Markdown-таблицами. См. [Таблицы](#таблицы). |
 | `languages` | `None` | Язык(и) текста. `None` → русский/английский. Список кодов (напр. `["uk"]`) или `"auto"` включает многоязычную модель (ещё 12 языков на кириллице). См. [Языки](#языки). |
 | `detector` | `None` | Явное имя детектора. `None` → по умолчанию. |
-| `recognizer` | `None` | Архитектура распознавателя: `"svtr_lcnet"` (по умолчанию — лёгкая, ~5× быстрее на CPU) или `"svtr_t"` (крупная). Обе работают и на CPU, и на GPU. |
+| `recognizer` | `None` | Архитектура распознавателя: `"svtr_lcnet"` (по умолчанию) или `"svtr_t"` (крупная). Обе работают и на CPU, и на GPU. Для `"svtr_lcnet_wsp"` нужны RU/EN и CPU. |
 
 ### Пайплайн со всеми настройками
 
@@ -726,7 +850,11 @@ from occular import OCRPipeline, Settings
 
 pipe = OCRPipeline(Settings(
     num_threads=8,        # CPU-потоков на страницу (None -> min(ядра, 8))
-    gpu=False,            # True -> CUDA через ONNX Runtime (библиотеки CUDA: occular-ocr[gpu])
+    gpu="auto",           # CUDA при наличии
+    strict_gpu=False,
+    decoder="auto",
+    handwritten=False,
+    languages=None,
     orientation=False,    # определять поворот 0/90/180/270 и выпрямлять страницу
     deskew=True,          # автовыпрямление наклона
     unwarp=False,         # расправить изгиб: True -> только если читается лучше, "always" -> всегда
@@ -746,6 +874,9 @@ result = pipe.process_image("document.png")
 📖 [PDF: DPI рендеринга и параллельные воркеры — вики](https://github.com/Bodhi42/Occular-ocr/wiki/PDFs-and-coordinates-RU)
 
 ```python
+from occular import OCRPipeline
+
+pipe = OCRPipeline()
 pages = pipe.process_pdf(
     "document.pdf",
     dpi=300,          # разрешение рендеринга сканов (по умолчанию 300)
@@ -754,22 +885,25 @@ pages = pipe.process_pdf(
 )
 ```
 
-Страницы обрабатывают отдельные процессы-воркеры, которые берут их из общей очереди, — так реально
-используются все ядра. Каждый воркер держит свою копию моделей (~1.1 ГБ памяти на воркер, из них ~0.26 ГБ — общие библиотеки). На
-64-ядерной машине 512-страничный скан в PDF идёт ~3 стр/с при 16–128 воркерах против 0.57 с одним.
-Процессам нужна обычная защита в скрипте — без неё occular обрабатывает страницы потоками (до 8)
-и один раз предупреждает:
+При активном детекторе CUDA режим `workers=None` использует текущий конвейер для всех страниц.
+Явный запуск нескольких процессов создаёт дополнительные CUDA-сессии и требует больше видеопамяти.
+
+На CPU каждый процесс может загружать собственные модели. Для экономии памяти
+укажите `workers=1`. Защитите точку входа в скрипт. Если безопасный запуск процессов
+недоступен, библиотека может перейти на потоки.
 
 ```python
+from occular import OCRPipeline
+
 if __name__ == "__main__":
-    pages = pipe.process_pdf("document.pdf", workers=16)
+    pages = OCRPipeline().process_pdf("document.pdf", workers=2)
 ```
 
 | Опция PDF | По умолчанию | Что делает |
 |---|---|---|
-| `dpi` | `300` | Разрешение рендеринга сканов. Снизь до `200` ради скорости на больших пачках. |
+| `dpi` | `300` | Разрешение рендеринга сканов. Снизьте до `200` ради скорости на больших пачках. |
 | `force_ocr` | `False` | OCR даже для PDF, где уже есть текстовый слой. |
-| `workers` | `None` | Страниц параллельно, процессами-воркерами. `None` → авто по ядрам и свободной памяти, до 16; `1` → последовательно; любое большее число — как задано. |
+| `workers` | `None` | `None` использует один конвейер на CUDA или до 16 воркеров на CPU по числу ядер и свободной памяти. `1` задаёт последовательный режим. Можно явно указать большее число. |
 
 ### Однострочники
 
@@ -778,7 +912,7 @@ if __name__ == "__main__":
 ```python
 from occular import ocr
 
-ocr("document.png")                 # CPU (по умолчанию), полное качество
+ocr("document.png")                 # автоматический выбор устройства
 ocr("document.png", gpu=True)       # GPU: CUDA через ONNX Runtime (библиотеки CUDA: occular-ocr[gpu])
 ocr("document.png", lm=False)       # быстрый жадный режим, без скачивания LM
 ocr("document.png", deskew=False)   # без выпрямления наклона
@@ -830,21 +964,40 @@ ocr ./scans                    # .txt рядом с исходными файл�
 ocr document.png --out result.json
 ```
 
+При повторном запуске CLI сохраняет предыдущие результаты. Для папки при совпадении имён появятся file.png.txt, file.png.2.txt и далее. Для --out укажите свободное имя. Запись требует поддержки жёстких ссылок.
+
 `ocr` ставится как консольная команда; `python -m occular <аргументы>` — эквивалент.
 
 | Флаг | По умолчанию | Что делает |
 |---|---|---|
-| `--gpu` | выкл | Гонять на GPU (CUDA через ONNX Runtime; библиотеки CUDA: occular-ocr[gpu]). |
+| `--gpu` | выкл | Запросить CUDA с предупреждением при откате. По умолчанию выбор автоматический. |
+| `--handwritten` | выкл | Экспериментальный MC2. Последовательная обработка. |
+| `--cpu` | выкл | Только CPU. Несовместимо с `--gpu` и `--strict-gpu`. |
 | `--languages L` / `--lang L` | ru/en | Язык(и) текста через запятую (`uk`, `ru,kk`) или `auto`. |
 | `--orientation` | выкл | Определять и выпрямлять поворот страницы 0/90/180/270°. |
 | `--tables` | выкл | Находить таблицы: в тексте — Markdown-таблицы, в JSON — ячейки и структура. |
 | `--no-reading-order` | выкл | Печатать строки сверху вниз, а не в порядке чтения. |
-| `--model M` | `svtr_lcnet` | Архитектура распознавателя: `svtr_lcnet` или `svtr_t`. |
+| `--model M` | `svtr_lcnet` | `svtr_lcnet`, `svtr_t` или `svtr_lcnet_wsp` (только CPU). |
 | `--dpi N` | `300` | Разрешение рендеринга PDF. |
 | `--force-ocr` | выкл | OCR даже для векторных PDF. |
 | `--workers N` | авто | Страниц параллельно, процессами-воркерами (~1.1 ГБ каждый), для PDF и для целой папки (все файлы и страницы PDF — одна очередь). |
-| `--out FILE` | — | Сохранить результат одиночного файла в JSON. |
+| `--out FILE` / `--output FILE` / `-o FILE` | — | Записать JSON в новый файл. Занятый путь вызывает ошибку. |
 | `--json` | выкл | Вывести полный JSON (с координатами) в stdout. |
+| `--strict-gpu` | выкл | Запросить CUDA и сообщать об ошибке провайдера при недоступности GPU. |
+| `--decoder auto/python/rust` | auto | Выбрать декодер языковой модели. |
+| `--unwarp auto/always` | выкл | Сравнить исходную и исправленную страницы или всегда использовать результат UVDoc. |
+
+В папке одиночное имя сохраняет формат `имя.txt` только для свободного пути.
+Для совпадающих имён без учёта регистра и при занятом пути
+используется полное имя, например, `акт.pdf.txt` и `акт.png.txt`.
+Если такое имя уже занято или зарезервировано, добавится номер начиная с `акт.pdf.2.txt`.
+При ошибке старый результат останется на месте. Проверяйте stderr и код завершения
+(1 при ошибке инициализации или обработки, 2 при ошибке разбора аргументов). Для одного файла выбирайте либо `--json`, либо `--out`.
+
+При активных сессиях CUDA автоматически используется один обработчик. Явный выбор
+нескольких процессов может создать копии моделей. Коррекция страницы применяется к изображениям
+и отрендеренным страницам PDF при OCR. Координаты OCR даны в пикселях выбранного растра после
+коррекции. У страниц с текстовым слоем без принудительного OCR остаются координаты в точках PDF.
 
 ### Порядок чтения
 
@@ -853,7 +1006,7 @@ ocr document.png --out result.json
 Включён по умолчанию (`reading_order=True`): строки выдаются в порядке чтения, многоколоночная
 страница читается по колонкам, а не поперёк. occular находит layout-регионы страницы
 (`LayoutDetector`), относит строку к текстовому региону, который покрывает её больше чем на 30 %
-(строка вне регионов — отдельный объект), и небольшая обученная модель (ONNX на CPU, ~5 мс на страницу)
+(строка вне регионов — отдельный объект), и небольшая обученная модель (ONNX)
 выстраивает регионы и такие строки по порядку; внутри региона строки идут сверху вниз. Веса (~55 МБ)
 качаются при первом использовании (или заранее — `download_reading_order()`). Строки и их текст от
 порядка не зависят; у каждой строки также есть `layout_region` (индекс или `None`) и `layout_label`.
@@ -869,9 +1022,8 @@ ocr document.png --out result.json
 ```python
 from occular import OCRPipeline
 
-pipe = OCRPipeline()                          # порядок чтения по layout-регионам
-pipe = OCRPipeline(reading_order=False)       # просто сверху вниз, без layout-моделей
-for line in OCRPipeline().process_image("page.png"):
+pipe = OCRPipeline()  # Для порядка сверху вниз укажите reading_order=False.
+for line in pipe.process_image("page.png"):
     print(line["layout_label"], line["text"])
 ```
 
@@ -880,7 +1032,7 @@ for line in OCRPipeline().process_image("page.png"):
 строках. Несколько документов в одном кадре не различаются. Страницы PDF с текстовым слоем сохраняют
 порядок текстового слоя.
 
-> 📓 Всё вышеперечисленное есть и в исполняемом ноутбуке: **[`examples.ipynb`](examples.ipynb)**.
+> 📓 Примеры предыдущих версий есть в ноутбуке: **[`examples.ipynb`](https://github.com/Bodhi42/Occular-ocr/blob/main/examples.ipynb)**.
 
 ---
 
@@ -903,7 +1055,7 @@ for r in layout.regions:                        # по убыванию score
 layout.to_dict()                                 # {"width", "height", "regions": [{"bbox", "score", "label", "label_id"}]}
 ```
 
-Модель — детектор D-FINE-S (ONNX, CPU, ~0.3 с на страницу в 4 потока; веса ~42 МБ, качаются при
+Модель — детектор D-FINE-S (ONNX, веса ~42 МБ, качаются при
 первом использовании). Метки — одна из 18: `Caption`, `Code`, `Equation`, `Figure`, `Footnote`,
 `Form`, `ListItem`, `PageFooter`, `PageHeader`, `Picture`, `SectionHeader`, `Table`,
 `TableOfContents`, `Text`, `TextInlineMath`, `stamp`, `signature`, `handwritten_text`. Регионы ниже
@@ -946,8 +1098,8 @@ for t in lines.tables:                     # …и .tables
 `TableRecognizer` — низкоуровневая часть: сетка и объединённые ячейки без текста:
 
 ```python
-import cv2
 from occular import TableRecognizer
+import cv2
 
 tr = TableRecognizer()
 page = cv2.imread("report.png")
@@ -959,18 +1111,21 @@ for t in tr(page):
 
 Детекция, сетка строк/столбцов и объединённые ячейки — всё на ONNX (CPU или `gpu=True`), без
 доп. зависимостей. Детектор даёт по рамке на таблицу (порог по умолчанию 0.75; `tr.detect(page, thr=...)`).
-Таблицы выше половины своей ширины читаются перекрывающимися горизонтальными полосами, поэтому длинные
-таблицы не теряют строки. На отложенных реальных документах: детекция F1 0.82, сетка F1 0.92,
+Таблицы выше половины своей ширины читаются перекрывающимися горизонтальными полосами. Это снижает
+риск пропуска строк. На отложенных реальных документах: детекция F1 0.82, сетка F1 0.92,
 объединённые ячейки F1 0.83.
 
-## Опционально: нативный декодер (быстрее)
+## Выбор декодера
 
-Стек декодирования по умолчанию на чистом Python. Опциональный Rust-модуль `occular-decode` —
-ускоритель без правок кода: **результат байт-в-байт тот же**, но декод в 5–13 раз быстрее на строку
-и в 17–48 раз на страницу, при меньшем расходе памяти. После установки подхватывается автоматически
-(чистый Python остаётся фолбэком). Версия 0.2.0 к тому же масштабируется под нагрузкой: на 64-ядерной
-машине 16 одновременных запросов декодируют ~49 000 строк/с (в 0.1.0 — 13 000). Установка/сборка — в
-[`native/README.md`](native/README.md).
+Совместимые нативные пакеты включают декодер на Rust версии 0.2.2 для печатного OCR.
+При `decoder="auto"` отсутствие расширения приводит к выбору Python.
+О несовместимом расширении библиотека предупреждает. После обработки страницы
+проверьте `pipe.runtime_info()["decoder"]["active"]`. Значение `pending` означает, что языковая модель ещё не загружена.
+
+По умолчанию `decoder="auto"` предпочитает Rust. Для сравнения можно указать
+`decoder="python"` или потребовать нативный декодер через `decoder="rust"`.
+При `lm=False` и для языков с greedy-декодированием выбор не влияет на результат.
+Численные оценки и выбор между близкими гипотезами могут различаться.
 
 ---
 
@@ -985,11 +1140,30 @@ for t in tr(page):
 Необязательные шаги встраиваются в эту цепочку: поворот страницы (`orientation`) и расправление
 (`unwarp`) — до детекции; таблицы (`tables`) и порядок чтения (`reading_order`) — после
 распознавания. Распознаватель — компактная SVTR + CTC модель,
-экспортированная в ONNX; декодер — CTC prefix beam search с 4-gram русской языковой моделью. Стек
-декодирования — и языковая модель, и beam-поиск — по умолчанию **на чистом Python**, поэтому
-`pip install` проходит гладко на любой платформе; опциональный Rust-декодер даёт тот же результат быстрее.
+экспортированная в ONNX; декодер — CTC prefix beam search с 4-gram русской языковой моделью. Обе
+реализации читают одни и те же веса.
 
 ---
+
+### Экспериментальный режим Weight-Space Programming
+
+Для уменьшения зависимости результата от ширины дополнения входа в SVTR-LCNet
+изменены 385 параметров без дообучения. Это отдельный набор весов для CPU
+и штатного распознавателя RU/EN. Он загружается только при явном выборе.
+Многоязычная маршрутизация и `languages="auto"` несовместимы с WSP.
+Преимущество в устойчивости к дополнению входа не гарантирует общего улучшения OCR.
+
+```python
+from occular import ocr
+text = ocr("document.png", recognizer="svtr_lcnet_wsp", gpu=False)
+```
+
+```bash
+ocr document.png --model svtr_lcnet_wsp --cpu
+```
+
+[Применение и ограничения](https://github.com/Bodhi42/Occular-ocr/blob/main/docs/weight-space-programming.md) ·
+[Исследование и воспроизведение](https://github.com/Bodhi42/Occular-ocr/tree/main/research/weight_space_programming)
 
 ## Модели и веса
 
@@ -1007,6 +1181,16 @@ for t in tr(page):
 | Языковая модель | rescoring для beam-декодера |
 | Модель порядка чтения *(опц.)* | упорядочивает строки для многоколоночных макетов |
 | Layout-детектор D-FINE-S *(опц.)* | регионы страницы: бокс, score, метка (`LayoutDetector`) |
+| Mask R-CNN и MC2 *(опц.)* | находят и распознают рукописные строки |
+
+Для работы без сети запустите нужные режимы с интернетом на читаемых строках каждого языка.
+PDF с текстовым слоем может обойтись без OCR и не заполнить кэш. До отключения сети
+проверьте работу с тем же кэшем, задав `HF_HUB_OFFLINE=1` перед запуском Python.
+Для готового каталога MC2 укажите `OCCULAR_HANDWRITTEN_DIR`. Путь к кэшу можно выбрать через
+`HF_HOME` до скачивания. Для русской языковой модели можно указать доверенный каталог
+`OCCULAR_LM_DIR` с `compact_lm.npz` и `unigrams.txt` (одна словарная запись на строку).
+У `ocr()` нет параметра `dictionary`. Уверенность для печатной строки — оценка.
+Для рукописи отдельно возвращается оценка детектора. См. [репозиторий моделей](https://huggingface.co/Shivin11/occular-ocr).
 
 Посмотреть, что есть локально:
 
@@ -1019,11 +1203,13 @@ model_info()
 
 ## Лицензирование
 
-- **Код — Apache License 2.0.** См. [`LICENSE`](LICENSE).
-- **Веса моделей — Modified AI Pubs OpenRAIL-M.** См. [`WEIGHTS_LICENSE.md`](WEIGHTS_LICENSE.md).
-  **Бесплатно** для физлиц, исследователей, самозанятых, НКО и малых организаций (выручка до
-  **20 000 000 ₽** в год **и** менее **8** сотрудников). Крупным организациям нужна коммерческая
-  лицензия — **300 000 ₽ / год на организацию**.
+- **Код — Apache License 2.0.** См. [`LICENSE`](https://github.com/Bodhi42/Occular-ocr/blob/main/LICENSE).
+- **Веса моделей — Modified AI Pubs OpenRAIL-M.** См. [`WEIGHTS_LICENSE.md`](https://github.com/Bodhi42/Occular-ocr/blob/main/WEIGHTS_LICENSE.md).
+  Бесплатно для личного некоммерческого использования, исследователей, учёных,
+  самозанятых без сотрудников, НКО и организаций с выручкой менее **20 000 000 ₽** в год
+  **и** штатом менее **8** человек. При достижении любого порога организациям для промышленного
+  использования нужна лицензия за **300 000 ₽ в год на организацию**. Это касается и MC2,
+  детектора Mask R-CNN и SVTR. Действуют ограничения использования и требования атрибуции.
   Коммерческие вопросы: **user26665@gmail.com** · Telegram **[@Bodhi_b](https://t.me/Bodhi_b)**.
 - **Исключение — модель ориентации** (`orientation_orinet_fp32.onnx`) под лицензией **Apache-2.0**,
   а не OpenRAIL-M — свободно для любого использования, включая коммерческое, только с атрибуцией.
