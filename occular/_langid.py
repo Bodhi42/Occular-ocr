@@ -1,5 +1,7 @@
 """Лёгкий определитель языка: char-n-gram (order 4, stupid backoff). ЧИСТЫЙ Python — без sklearn/numpy/scipy.
 Классы: 12 кириллических языков + русский. Модель — langid_models.pkl (14 МБ, счётчики n-грамм)."""
+import hashlib
+from pathlib import Path
 import math
 import pickle
 
@@ -40,7 +42,11 @@ class LangID:
     """char-n-gram определитель. identify(text, candidates) → язык среди кандидатов."""
 
     def __init__(self, pkl_path):
-        self.models, self.V = pickle.load(open(pkl_path, 'rb'))
+        # tools/model-set.json. Verify exactly the bytes that will be read.
+        data = Path(pkl_path).read_bytes()
+        if hashlib.sha256(data).hexdigest() != "b17f696f7abf112fd390b723e9bd8c74f0a1659fc182ffcb74f0272fcef603f9":
+            raise ValueError("LangID SHA256 mismatch for langid_models.pkl")
+        self.models, self.V = pickle.loads(data)
         self.langs = list(self.models)
 
     def identify(self, text, candidates=None):

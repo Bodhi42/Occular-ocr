@@ -23,6 +23,8 @@
 Только структура:  tr.structure(table_crop)
 """
 import numpy as np
+from .settings import GPU
+from ._validation import aligned, detections, tensor
 import cv2
 from typing import List, Dict, Optional, Tuple
 
@@ -172,13 +174,15 @@ def _merge_inputs(P: np.ndarray, rb: np.ndarray, cb: np.ndarray, r: int, c: int)
 class TableRecognizer:
     """Детекция таблиц + структура (сетка + объединённые ячейки). Всё — ONNX, CPU или GPU (gpu=True)."""
 
-    def __init__(self, num_threads: int = 4, merge: bool = True, gpu: bool = False):
+    def __init__(self, num_threads: int = 4, merge: bool = True, gpu: GPU = "auto", strict_gpu: bool = False):
         from .model_files import ensure_weight
-        from ._runtime import make_session
+        from ._runtime import initial_session, shared_session, session_on_gpu
 
-        self._det = make_session(ensure_weight("table_detect_dfine_v4_fp32.onnx"), num_threads, gpu)
-        self._main = make_session(ensure_weight("table_struct_v4_main_fp32.onnx"), num_threads, gpu)
-        self._merge = (make_session(ensure_weight("table_struct_v4_merge_fp32.onnx"), num_threads, gpu)
+        self._det = initial_session(shared_session, ensure_weight("table_detect_dfine_v4_fp32.onnx"),
+                                    num_threads, gpu, strict_gpu)
+        gpu = strict_gpu = session_on_gpu(self._det)
+        self._main = shared_session(ensure_weight("table_struct_v4_main_fp32.onnx"), num_threads, gpu, strict_gpu)
+        self._merge = (shared_session(ensure_weight("table_struct_v4_merge_fp32.onnx"), num_threads, gpu, strict_gpu)
                        if merge else None)
         # Таблица в одну строку или один столбец: у merge-графа пустые входы/выходы (рёбер по одной оси
         # нет). CPU их считает, CUDA падает (BiasGelu: cudaErrorInvalidConfiguration) — на GPU такие
@@ -194,8 +198,9 @@ class TableRecognizer:
         h, w = image.shape[:2]
         if h == 0 or w == 0:
             return []
-        _, boxes, scores = self._det.run(None, {"images": _det_tensor(image),
+        labels, boxes, scores = self._det.run(None, {"images": _det_tensor(image),
                                                 "orig_target_sizes": np.array([[w, h]], np.int64)})
+        detections(labels, boxes, scores)
         out = []
         for (x0, y0, x1, y1), sc in zip(boxes[0], scores[0]):
             if sc < thr:
@@ -211,6 +216,11 @@ class TableRecognizer:
     def _split(self, crop: np.ndarray):
         """Один прогон main-графа: логиты счётчиков, границы (норм. [0,1]) строк/столбцов и карта merge-признаков."""
         rcnt, rsep, ccnt, csep, pmap = self._main.run(None, {"x": _img_tensor(crop)})
+        for logits in (rcnt, rsep, ccnt, csep):
+            tensor("table structure", logits, (1, None))
+            if not logits.size:
+                raise ValueError("Empty table logits")
+        tensor("table features", pmap, (1, None, None, None))
         return rcnt[0], _sep_to_bounds(rsep[0]), ccnt[0], _sep_to_bounds(csep[0]), pmap[0]
 
     def _strip_rows(self, crop: np.ndarray) -> List[Tuple[float, float]]:
@@ -255,11 +265,14 @@ class TableRecognizer:
             if R == 1 or C == 1:
                 if self._merge_cpu is None:
                     from .model_files import ensure_weight
-                    from ._runtime import make_session
-                    self._merge_cpu = make_session(ensure_weight("table_struct_v4_merge_fp32.onnx"),
-                                                   self._threads, False)
+                    from ._runtime import shared_session
+                    from ._lazy import lazy_attr
+                    lazy_attr(self, "_merge_cpu", lambda: shared_session(
+                        ensure_weight("table_struct_v4_merge_fp32.onnx"), self._threads, False))
                 sess = self._merge_cpu
             hor, ver = sess.run(None, _merge_inputs(pmap, rb, cb, R, C))
+            tensor("horizontal edges", hor, (R, C - 1))
+            tensor("vertical edges", ver, (R - 1, C))
             sig = lambda a: 1.0 / (1.0 + np.exp(-a))
             horm = sig(hor) if C > 1 else np.zeros((R, 0)); verm = sig(ver) if R > 1 else np.zeros((0, C))
             cells = _cells_from_edges(horm, verm, R, C)
@@ -415,10 +428,8 @@ def split_crossing_lines(found: List[Dict], lines: List[Dict], image: np.ndarray
             continue
         logits = None
         if hasattr(recognizer, "logits_per_line"):
-            try:
-                logits = recognizer.logits_per_line(image, [q.astype(np.float32)])[0]
-            except Exception:
-                logits = None
+            logits = aligned("table logits", recognizer.logits_per_line(
+                image, [q.astype(np.float32)]), 1)[0]
         mids = [((le + rs) / 2 - x0) / max(1e-6, x1 - x0) for le, rs in gaps]
         cuts = _text_cuts(text, mids, logits, getattr(recognizer, "vocab", None))
         bounds = [0] + cuts + [len(text)]

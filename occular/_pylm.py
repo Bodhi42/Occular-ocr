@@ -38,10 +38,15 @@ class Model:
     """N-gram model over the compact numpy store (``compact_lm.npz``)."""
 
     def __init__(self, path):
-        d = np.load(path)
-        self.K = {o: d[f"k{o}"] for o in (1, 2, 3, 4)}
-        self.LP = {o: d[f"lp{o}"] for o in (1, 2, 3, 4)}
-        self.BO = {o: d[f"bo{o}"] for o in (1, 2, 3, 4)}
+        self.K, self.LP, self.BO = {}, {}, {}
+        with np.load(path, allow_pickle=False) as d:
+            for o in (1, 2, 3, 4):
+                k, lp, bo = d[f"k{o}"], d[f"lp{o}"], d[f"bo{o}"]
+                if (k.ndim != 1 or k.dtype != np.uint64 or lp.shape != k.shape or bo.shape != k.shape
+                        or lp.dtype.kind != 'f' or bo.dtype.kind != 'f'
+                        or (k[:-1] > k[1:]).any() or not np.isfinite(lp).all() or not np.isfinite(bo).all()):
+                    raise ValueError(f"Malformed language model order {o}")
+                self.K[o], self.LP[o], self.BO[o] = k, lp, bo
         self.order = 4
         self._uni = set(int(x) for x in self.K[1])          # unigram hashes — fast membership
         u = self._look(("<unk>",))

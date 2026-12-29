@@ -132,7 +132,10 @@ struct LmState {
 
 impl LmState {
     fn empty() -> Self {
-        LmState { h: [FNV_OFFSET; 4], n: 0 }
+        LmState {
+            h: [FNV_OFFSET; 4],
+            n: 0,
+        }
     }
 
     fn begin_sentence() -> Self {
@@ -226,20 +229,6 @@ impl Vocab {
     fn len(&self) -> usize {
         self.offsets.len() - 1
     }
-
-    /// Аналог `pygtrie.CharTrie.has_node(p) > 0`: p — префикс какого-нибудь слова словаря.
-    fn has_prefix(&self, p: &[u8]) -> bool {
-        let (mut lo, mut hi) = (0usize, self.len());
-        while lo < hi {
-            let mid = (lo + hi) / 2;
-            if self.word(mid) < p {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        lo < self.len() && self.word(lo).starts_with(p)
-    }
 }
 
 // ─────────────────────────────────────────────────────── лучи
@@ -255,9 +244,9 @@ struct Beam {
 
 #[derive(Clone)]
 struct ScoredBeam {
-    text: Rc<str>,       // уже слитый text + next_word
-    prev_text: Rc<str>,  // левая часть разбиения — от неё берётся состояние LM
-    next_word: Rc<str>,  // слово, дописанное на этом кадре
+    text: Rc<str>,      // уже слитый text + next_word
+    prev_text: Rc<str>, // левая часть разбиения — от неё берётся состояние LM
+    next_word: Rc<str>, // слово, дописанное на этом кадре
     word_part: Rc<str>,
     last_char: u32,
     logit: f64,
@@ -283,10 +272,17 @@ fn cost_estimate(logits: &[f32], t: usize, c: usize, token_min_logp: f32) -> u64
 /// Декод пакета: тяжёлые строки — первыми, по одной строке на задачу rayon (иначе тяжёлые строки
 /// одной страницы, стоящие подряд, достаются одному потоку и дают хвост). Порядок результатов —
 /// как во входе.
-fn decode_ordered(inner: &Inner, lines: &[(std::borrow::Cow<'_, [f32]>, usize, usize)], bw: usize,
-                  with_greedy: bool) -> Vec<(String, f64, String)> {
+fn decode_ordered(
+    inner: &Inner,
+    lines: &[Line],
+    bw: usize,
+    with_greedy: bool,
+) -> Vec<(String, f64, String)> {
     let thr = inner.params.token_min_logp;
-    let costs: Vec<u64> = lines.par_iter().map(|(d, t, c)| cost_estimate(d, *t, *c, thr)).collect();
+    let costs: Vec<u64> = lines
+        .par_iter()
+        .map(|(d, t, c)| cost_estimate(d, *t, *c, thr))
+        .collect();
     let mut order: Vec<usize> = (0..lines.len()).collect();
     order.sort_by(|a, b| costs[*b].cmp(&costs[*a]));
     let mut out: Vec<Option<(String, f64, String)>> = vec![None; lines.len()];
@@ -296,7 +292,11 @@ fn decode_ordered(inner: &Inner, lines: &[(std::borrow::Cow<'_, [f32]>, usize, u
         .map(|&i| {
             let (d, t, c) = &lines[i];
             let (text, score) = inner.decode_line(d, *t, *c, bw);
-            let g = if with_greedy { inner.greedy_text(d, *t, *c) } else { String::new() };
+            let g = if with_greedy {
+                inner.greedy_text(d, *t, *c)
+            } else {
+                String::new()
+            };
             (i, (text, score, g))
         })
         .collect();
@@ -349,13 +349,29 @@ enum VocabSrc {
 }
 
 impl VocabSrc {
-    #[inline(always)]
-    fn has_prefix(&self, p: &[u8]) -> bool {
-        match self {
-            VocabSrc::Owned(v) => v.has_prefix(p),
-            VocabSrc::Mapped(v) => v.has_prefix(p),
+    // The same binary search serves both partial-token and exact membership.
+    fn first_at_least(&self, p: &[u8]) -> Option<&[u8]> {
+        let word = |i| match self {
+            VocabSrc::Owned(v) => v.word(i),
+            VocabSrc::Mapped(v) => v.word(i),
+        };
+        let (mut lo, mut hi) = (0, self.len());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if word(mid) < p {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
         }
+        (lo < self.len()).then(|| word(lo))
     }
+
+    fn has_prefix(&self, p: &[u8]) -> bool {
+        self.first_at_least(p)
+            .is_some_and(|word| word.starts_with(p))
+    }
+
     fn len(&self) -> usize {
         match self {
             VocabSrc::Owned(v) => v.len(),
@@ -399,7 +415,11 @@ impl Inner {
 
     /// `LanguageModel.score_partial_token`
     fn partial_score(&self, part: &str) -> f64 {
-        let is_oov = if self.vocab.has_prefix(part.as_bytes()) { 0.0 } else { 1.0 };
+        let is_oov = if self.vocab.has_prefix(part.as_bytes()) {
+            0.0
+        } else {
+            1.0
+        };
         let mut unk = self.params.unk_offset * is_oov;
         let n_chars = part.chars().count() as f64;
         if n_chars > AVG_TOKEN_LEN {
@@ -412,14 +432,20 @@ impl Inner {
     fn word_score(&self, st: &LmState, word: &str, is_eos: bool) -> (f64, LmState) {
         let wb = word.as_bytes();
         let mut raw = self.lm.raw_score(st, wb);
-        if !self.lm.has_unigram(wb) {
+        // Match _beam.LanguageModel.score for custom, restricted dictionaries.
+        if !self.lm.has_unigram(wb)
+            || (self.vocab.len() != 0 && self.vocab.first_at_least(wb) != Some(wb))
+        {
             raw += self.params.unk_offset;
         }
         let end = st.advance(wb);
         if is_eos {
             raw += self.lm.raw_score(&end, b"</s>");
         }
-        (self.params.alpha * raw * LOG_BASE_CHANGE + self.params.beta, end)
+        (
+            self.params.alpha * raw * LOG_BASE_CHANGE + self.params.beta,
+            end,
+        )
     }
 
     fn decode_line(&self, logits: &[f32], t: usize, c: usize, beam_width: usize) -> (String, f64) {
@@ -431,7 +457,13 @@ impl Inner {
     }
 
     /// Полный список финальных гипотез: (текст, акустический score, score с LM), по убыванию.
-    fn decode_line_full(&self, logits: &[f32], t: usize, c: usize, beam_width: usize) -> Vec<(String, f64, f64)> {
+    fn decode_line_full(
+        &self,
+        logits: &[f32],
+        t: usize,
+        c: usize,
+        beam_width: usize,
+    ) -> Vec<(String, f64, f64)> {
         // log-softmax по каждому кадру + клип, как в decode_beams
         let mut lp = vec![0f32; t * c];
         for i in 0..t {
@@ -445,7 +477,13 @@ impl Inner {
             let out = &mut lp[i * c..(i + 1) * c];
             for (o, v) in out.iter_mut().zip(row) {
                 let x = *v - m - logsum;
-                *o = if x < MIN_TOKEN_LOGP_CLIP { MIN_TOKEN_LOGP_CLIP } else if x > 0.0 { 0.0 } else { x };
+                *o = if x < MIN_TOKEN_LOGP_CLIP {
+                    MIN_TOKEN_LOGP_CLIP
+                } else if x > 0.0 {
+                    0.0
+                } else {
+                    x
+                };
             }
         }
 
@@ -591,10 +629,17 @@ impl Inner {
             }
 
             // отсечение выбросов и обрезка по ширине луча
-            let max_comb = merged.iter().fold(f64::NEG_INFINITY, |m, b| m.max(b.combined));
+            let max_comb = merged
+                .iter()
+                .fold(f64::NEG_INFINITY, |m, b| m.max(b.combined));
             let cutoff = max_comb + self.params.beam_prune_logp;
-            let mut kept: Vec<&ScoredBeam> = merged.iter().filter(|b| b.combined >= cutoff).collect();
-            kept.sort_by(|a, b| b.combined.partial_cmp(&a.combined).unwrap());
+            let mut kept: Vec<&ScoredBeam> =
+                merged.iter().filter(|b| b.combined >= cutoff).collect();
+            kept.sort_by(|a, b| {
+                b.combined
+                    .partial_cmp(&a.combined)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
             kept.truncate(beam_width);
 
             beams.clear();
@@ -647,17 +692,75 @@ impl Inner {
         if merged.is_empty() {
             return Vec::new();
         }
-        let max_comb = merged.iter().fold(f64::NEG_INFINITY, |m, b| m.max(b.combined));
+        let max_comb = merged
+            .iter()
+            .fold(f64::NEG_INFINITY, |m, b| m.max(b.combined));
         let cutoff = max_comb + self.params.beam_prune_logp;
         let mut out: Vec<(String, f64, f64)> = merged
             .iter()
             .filter(|b| b.combined >= cutoff)
             .map(|b| (normalize_whitespace(&b.text), b.logit, b.combined))
             .collect();
-        out.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap());
+        out.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
         out.truncate(beam_width);
         out
     }
+}
+
+type Line = (Vec<f32>, usize, usize);
+
+fn invalid(msg: &str) -> PyErr {
+    pyo3::exceptions::PyValueError::new_err(msg.to_owned())
+}
+
+// Snapshot in logical C order before releasing the GIL. NumPy's as_slice
+// also accepts column-major arrays, which are not contiguous rows.
+fn line(arr: PyReadonlyArray2<'_, f32>, classes: usize, width: usize) -> PyResult<Line> {
+    let shape = arr.shape();
+    if width == 0 || shape[1] != classes {
+        return Err(invalid("invalid beam width or class dimension"));
+    }
+    let view = arr.as_array();
+    let data = match view.as_slice() {
+        Some(s) => s.to_vec(),
+        None => view.iter().copied().collect(),
+    };
+    if !data.iter().all(|v| v.is_finite()) {
+        return Err(invalid("expected finite logits"));
+    }
+    Ok((data, shape[0], classes))
+}
+
+fn validate(labels: &[String], width: usize, params: [f64; 5]) -> PyResult<()> {
+    if labels.first().map(String::as_str) != Some("")
+        || labels
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+            != labels.len()
+    {
+        return Err(invalid("expected blank followed by unique labels"));
+    }
+    if width == 0 || !params.iter().all(|v| v.is_finite()) {
+        return Err(invalid(
+            "expected positive beam width and finite parameters",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_orders(orders: &[Order]) -> PyResult<()> {
+    for order in orders {
+        for i in 0..order.keys.len() {
+            if !order.logp.get(i).is_finite()
+                || !order.backoff.get(i).is_finite()
+                || (i > 0 && order.keys.get(i - 1) > order.keys.get(i))
+            {
+                return Err(invalid("expected sorted LM keys and finite scores"));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[pyclass]
@@ -688,6 +791,17 @@ impl Decoder {
         token_min_logp: f32,
         keep_first_split: bool,
     ) -> PyResult<Self> {
+        validate(
+            &labels,
+            beam_width,
+            [
+                alpha,
+                beta,
+                unk_offset,
+                beam_prune_logp,
+                token_min_logp as f64,
+            ],
+        )?;
         if keys.len() != 4 || logps.len() != 4 || backoffs.len() != 4 {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "нужны массивы для порядков 1..4",
@@ -698,6 +812,11 @@ impl Decoder {
             let k: PyReadonlyArray1<u64> = keys.get_item(i)?.extract()?;
             let l: PyReadonlyArray1<f32> = logps.get_item(i)?.extract()?;
             let b: PyReadonlyArray1<f32> = backoffs.get_item(i)?.extract()?;
+            if k.shape() != l.shape() || k.shape() != b.shape() {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "mismatched LM column lengths",
+                ));
+            }
             built.push(Order {
                 keys: U64Src::Owned(k.as_array().to_vec()),
                 logp: F32Src::Owned(l.as_array().to_vec()),
@@ -707,6 +826,7 @@ impl Decoder {
         let orders: [Order; 4] = built.try_into().map_err(|_| {
             pyo3::exceptions::PyValueError::new_err("failed to build the 4 n-gram orders")
         })?;
+        validate_orders(&orders)?;
         let unk = orders[0]
             .find(fold_word(FNV_OFFSET, b"<unk>"))
             .map(|(lp, _)| lp)
@@ -715,13 +835,13 @@ impl Decoder {
         let text = std::fs::read(unigrams_path).map_err(|e| {
             pyo3::exceptions::PyOSError::new_err(format!("не читается {unigrams_path}: {e}"))
         })?;
+        if text.len() > u32::MAX as usize || std::str::from_utf8(&text).is_err() {
+            return Err(invalid("expected a UTF-8 vocabulary smaller than 4 GiB"));
+        }
         let words: Vec<Vec<u8>> = text
             .split(|b| *b == b'\n')
             .filter(|l| !l.is_empty() && l.iter().any(|b| !b.is_ascii_whitespace()))
-            .map(|l| {
-                let end = l.iter().rposition(|b| !b.is_ascii_whitespace()).map_or(0, |i| i + 1);
-                l[..end].to_vec()
-            })
+            .map(|l| l.strip_suffix(b"\r").unwrap_or(l).to_vec())
             .collect();
         let vocab = VocabSrc::Owned(Vocab::build(words));
 
@@ -766,19 +886,37 @@ impl Decoder {
         token_min_logp: f32,
         keep_first_split: bool,
     ) -> PyResult<Self> {
+        validate(
+            &labels,
+            beam_width,
+            [
+                alpha,
+                beta,
+                unk_offset,
+                beam_prune_logp,
+                token_min_logp as f64,
+            ],
+        )?;
         let err = |e: String| pyo3::exceptions::PyValueError::new_err(e);
         let arch = npz::Npz::open(npz_path).map_err(err)?;
         let mut built: Vec<Order> = Vec::with_capacity(4);
         for o in 1..=4 {
+            let keys = arch.col(&format!("k{o}"), "<u8").map_err(err)?;
+            let logp = arch.col(&format!("lp{o}"), "<f4").map_err(err)?;
+            let backoff = arch.col(&format!("bo{o}"), "<f4").map_err(err)?;
+            if keys.len() != logp.len() || keys.len() != backoff.len() {
+                return Err(err(format!("mismatched LM column lengths for order {o}")));
+            }
             built.push(Order {
-                keys: U64Src::Mapped(arch.col(&format!("k{o}"), "<u8").map_err(err)?),
-                logp: F32Src::Mapped(arch.col(&format!("lp{o}"), "<f4").map_err(err)?),
-                backoff: F32Src::Mapped(arch.col(&format!("bo{o}"), "<f4").map_err(err)?),
+                keys: U64Src::Mapped(keys),
+                logp: F32Src::Mapped(logp),
+                backoff: F32Src::Mapped(backoff),
             });
         }
         let orders: [Order; 4] = built
             .try_into()
             .map_err(|_| err("не удалось собрать 4 порядка n-грамм".to_string()))?;
+        validate_orders(&orders)?;
         let unk = orders[0]
             .find(fold_word(FNV_OFFSET, b"<unk>"))
             .map(|(lp, _)| lp)
@@ -814,12 +952,7 @@ impl Decoder {
         beam_width: Option<usize>,
     ) -> PyResult<(String, f64)> {
         let bw = beam_width.unwrap_or(self.inner.params.beam_width);
-        let (data, t, c) = {
-            let arr: PyReadonlyArray2<f32> = logits.extract()?;
-            let shape = arr.shape();
-            let a = arr.as_array();
-            (a.as_slice().map(|s| s.to_vec()).unwrap_or_else(|| a.iter().cloned().collect::<Vec<f32>>()), shape[0], shape[1])
-        };
+        let (data, t, c) = line(logits.extract()?, self.inner.labels.len(), bw)?;
         let inner = self.inner.clone();
         Ok(py.allow_threads(move || inner.decode_line(&data, t, c, bw)))
     }
@@ -834,24 +967,19 @@ impl Decoder {
         beam_width: Option<usize>,
     ) -> PyResult<Vec<(String, f64)>> {
         let bw = beam_width.unwrap_or(self.inner.params.beam_width);
-        // Без копирования: логиты читаются прямо из буферов numpy (массивы живут в arrs до конца вызова;
-        // их держит и вызывающий Python). Не C-непрерывный массив — копия. Раньше копировались все
-        // строки поэлементно под GIL — 30+ мс последовательной работы на страницу.
-        let arrs: Vec<PyReadonlyArray2<f32>> = batch.iter().map(|item| item.extract()).collect::<PyResult<_>>()?;
-        let lines: Vec<(std::borrow::Cow<'_, [f32]>, usize, usize)> = arrs
+        if bw == 0 {
+            return Err(invalid("expected positive beam width"));
+        }
+        let lines = batch
             .iter()
-            .map(|arr| {
-                let shape = arr.shape();
-                let data = match arr.as_slice() {
-                    Ok(s) => std::borrow::Cow::Borrowed(s),
-                    Err(_) => std::borrow::Cow::Owned(arr.as_array().iter().cloned().collect::<Vec<f32>>()),
-                };
-                (data, shape[0], shape[1])
-            })
-            .collect();
+            .map(|item| line(item.extract()?, self.inner.labels.len(), bw))
+            .collect::<PyResult<Vec<_>>>()?;
         let inner = self.inner.clone();
-        Ok(py.allow_threads(|| decode_ordered(&inner, &lines, bw, false))
-            .into_iter().map(|(t, s, _)| (t, s)).collect())
+        Ok(py
+            .allow_threads(|| decode_ordered(&inner, &lines, bw, false))
+            .into_iter()
+            .map(|(t, s, _)| (t, s))
+            .collect())
     }
 
     /// Как decode_batch, но к каждой строке — её акустическое greedy-чтение (для замка кодов):
@@ -864,18 +992,13 @@ impl Decoder {
         beam_width: Option<usize>,
     ) -> PyResult<Vec<(String, f64, String)>> {
         let bw = beam_width.unwrap_or(self.inner.params.beam_width);
-        let arrs: Vec<PyReadonlyArray2<f32>> = batch.iter().map(|item| item.extract()).collect::<PyResult<_>>()?;
-        let lines: Vec<(std::borrow::Cow<'_, [f32]>, usize, usize)> = arrs
+        if bw == 0 {
+            return Err(invalid("expected positive beam width"));
+        }
+        let lines = batch
             .iter()
-            .map(|arr| {
-                let shape = arr.shape();
-                let data = match arr.as_slice() {
-                    Ok(s) => std::borrow::Cow::Borrowed(s),
-                    Err(_) => std::borrow::Cow::Owned(arr.as_array().iter().cloned().collect::<Vec<f32>>()),
-                };
-                (data, shape[0], shape[1])
-            })
-            .collect();
+            .map(|item| line(item.extract()?, self.inner.labels.len(), bw))
+            .collect::<PyResult<Vec<_>>>()?;
         let inner = self.inner.clone();
         Ok(py.allow_threads(|| decode_ordered(&inner, &lines, bw, true)))
     }
@@ -890,12 +1013,7 @@ impl Decoder {
         beam_width: Option<usize>,
     ) -> PyResult<Vec<(String, f64, f64)>> {
         let bw = beam_width.unwrap_or(self.inner.params.beam_width);
-        let (data, t, c) = {
-            let arr: PyReadonlyArray2<f32> = logits.extract()?;
-            let shape = arr.shape();
-            let a = arr.as_array();
-            (a.as_slice().map(|s| s.to_vec()).unwrap_or_else(|| a.iter().cloned().collect::<Vec<f32>>()), shape[0], shape[1])
-        };
+        let (data, t, c) = line(logits.extract()?, self.inner.labels.len(), bw)?;
         let inner = self.inner.clone();
         let mut v = py.allow_threads(move || inner.decode_line_full(&data, t, c, bw));
         v.truncate(k);
@@ -932,7 +1050,11 @@ impl Decoder {
     /// Полный скор слова со шкалой alpha/beta (аналог `LanguageModel.score`).
     #[pyo3(signature = (ctx, word, is_eos=false, from_start=true))]
     fn dbg_word_score(&self, ctx: Vec<String>, word: &str, is_eos: bool, from_start: bool) -> f64 {
-        let mut st = if from_start { LmState::begin_sentence() } else { LmState::empty() };
+        let mut st = if from_start {
+            LmState::begin_sentence()
+        } else {
+            LmState::empty()
+        };
         for w in &ctx {
             st = st.advance(w.as_bytes());
         }
@@ -947,6 +1069,8 @@ impl Decoder {
 
 #[pymodule]
 fn occular_decode(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    m.add("dictionary_filter", true)?;
     m.add_class::<Decoder>()?;
     Ok(())
 }

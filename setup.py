@@ -2,8 +2,6 @@ import os
 from pathlib import Path
 from setuptools import setup, find_packages
 
-import shutil
-from setuptools.command.build_py import build_py as _build_py
 
 try:
     from setuptools.command.bdist_wheel import bdist_wheel as _bdist_wheel
@@ -16,25 +14,9 @@ _here = Path(__file__).parent
 _GPU_OK = "(sys_platform == 'linux' and platform_machine == 'x86_64' and python_version >= '3.10') or (sys_platform == 'win32' and platform_machine == 'AMD64' and python_version >= '3.10')"
 # Дополнение к _GPU_OK (в маркерах PEP 508 нет оператора not).
 _NO_GPU = "(sys_platform != 'linux' or platform_machine != 'x86_64' or python_version < '3.10') and (sys_platform != 'win32' or platform_machine != 'AMD64' or python_version < '3.10')"
-# Windows x64: OCCULAR_WHEEL_WIN_AMD64=1 собирает колесо py3-none-win_amd64 с C++-рантаймом Microsoft
-# в occular/_vcrt (tools/fetch_vcrt.py кладёт туда 5 DLL, tools/build_wheels.sh собирает оба колеса).
-# pip на Windows x64 предпочитает его универсальному — на чистой Windows не нужен VC++ Redistributable.
+# Keep the platform tag for installer selection. No embedded runtime or startup hook.
 _WIN_AMD64 = os.environ.get("OCCULAR_WHEEL_WIN_AMD64") == "1"
-_package_data = ["*.json"]   # cyr_decode_config.json (per-язык декод кириллицы)
-if _WIN_AMD64:
-    _dlls = sorted((_here / "occular" / "_vcrt").glob("*.dll"))
-    if len(_dlls) != 5:
-        raise SystemExit("occular/_vcrt: нужно 5 DLL — запустите python tools/fetch_vcrt.py")
-    _package_data += ["_vcrt/*.dll", "_vcrt/*.txt"]
-
-
-class build_py(_build_py):
-    """win_amd64: _occular_vcrt.py и occular-vcrt.pth — в корень site-packages (.pth работает только там)."""
-    def run(self):
-        super().run()
-        if _WIN_AMD64:
-            for f in ("_occular_vcrt.py", "occular-vcrt.pth"):
-                shutil.copyfile(_here / "occular" / "_vcrt" / f, Path(self.build_lib) / f)
+_package_data = ["*.json"]
 
 
 class bdist_wheel(_bdist_wheel):
@@ -46,7 +28,7 @@ _long = (_here / "README.md").read_text(encoding="utf-8") if (_here / "README.md
 
 setup(
     name="occular-ocr",
-    version="0.5.2",
+    version="0.6.1",
     description="State-of-the-art OCR for Russian documents, with a zero-compilation install.",
     long_description=_long,
     long_description_content_type="text/markdown",
@@ -55,9 +37,23 @@ setup(
     packages=find_packages(exclude=["tests", "tests.*"]),
     include_package_data=True,
     package_data={"occular": _package_data},
-    exclude_package_data={"occular": [] if _WIN_AMD64 else ["_vcrt/*"]},
-    cmdclass={"build_py": build_py, "bdist_wheel": bdist_wheel},
+    exclude_package_data={"occular": ["_vcrt/*"]},
+    cmdclass={"bdist_wheel": bdist_wheel},
     install_requires=[
+        "msvc-runtime==14.34.31931; sys_platform == 'win32' and platform_machine == 'AMD64' "
+        "and implementation_name == 'cpython' and python_version == '3.8'",
+        "msvc-runtime==14.42.34433; sys_platform == 'win32' and platform_machine == 'AMD64' "
+        "and implementation_name == 'cpython' and python_version == '3.9'",
+        "msvc-runtime==14.42.34433; sys_platform == 'win32' and platform_machine == 'AMD64' "
+        "and implementation_name == 'cpython' and python_version == '3.10'",
+        "msvc-runtime==14.44.35112; sys_platform == 'win32' and platform_machine == 'AMD64' "
+        "and implementation_name == 'cpython' and python_version == '3.11'",
+        "msvc-runtime==14.51.36231; sys_platform == 'win32' and platform_machine == 'AMD64' "
+        "and implementation_name == 'cpython' and python_version == '3.12'",
+        "msvc-runtime==14.51.36231; sys_platform == 'win32' and platform_machine == 'AMD64' "
+        "and implementation_name == 'cpython' and python_version == '3.13'",
+        "msvc-runtime==14.51.36231; sys_platform == 'win32' and platform_machine == 'AMD64' "
+        "and implementation_name == 'cpython' and python_version == '3.14'",
         # версии синхронизированы с requirements.txt (единый источник границ совместимости)
         "numpy>=1.24.0",
         # headless: occular не открывает окон, а GUI-сборка требует libGL и не импортируется в slim-Docker.
@@ -76,7 +72,7 @@ setup(
         "numpy<2; sys_platform == 'darwin' and platform_machine == 'x86_64' and python_version < '3.13'",
         "Pillow>=10.0.0",
         "pyclipper>=1.3.0",
-        # Все модели — ONNX. GPU-сборка onnxruntime умеет и CPU (тот же результат и скорость), поэтому
+        # Печатные модели — ONNX. GPU-сборка onnxruntime умеет и CPU (тот же результат и скорость), поэтому
         # ставится везде, где она собрана; иначе (macOS, старый Python, прочие платформы) — обычная.
         # >=1.19: раньше нет CPU-ядра Trilu (порядок чтения не грузится) и нет поддержки numpy 2.
         f"onnxruntime-gpu>=1.19.0; {_GPU_OK}",
@@ -89,6 +85,7 @@ setup(
         "huggingface_hub>=0.20.0",   # загрузка весов/LM с HuggingFace
     ],
     extras_require={
+        "handwritten": [],  # Experimental MC2 now runs on the base ORT installation.
         # GPU: библиотеки CUDA и cuDNN из pip (без системной CUDA; нужен только драйвер NVIDIA).
         # Подгружаются через onnxruntime.preload_dlls() в occular._runtime.
         "gpu": [f"onnxruntime-gpu[cuda,cudnn]>=1.21; {_GPU_OK}"],

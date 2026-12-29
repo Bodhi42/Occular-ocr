@@ -15,10 +15,18 @@
 """
 from typing import Dict, List, Sequence, Tuple
 
+from threading import Lock
+from weakref import WeakKeyDictionary
+
 import numpy as np
+from ._validation import tensor
 
 from .layout import LAYOUT_LABELS
 from .layout_order import ASSIGN_THRESHOLD, COVER_THRESHOLD, _cov, _region_fields, text_blocks
+
+# The CUDA block-order graph can return corrupted scores during overlapping
+# Run calls, even for identical features. A cached session outlives its wrapper.
+_order_locks = WeakKeyDictionary()
 
 MODEL_FILE = "layout_order_blocks_fp32.onnx"
 DEFAULT_ALPHA = 3.0
@@ -78,31 +86,41 @@ class BlockOrderModel:
     на вход также размер страницы (признаки нормируются на него)."""
 
     def __init__(self, num_threads: int = 4, gpu: bool = False, model_path: str = None,
-                 alpha: float = DEFAULT_ALPHA):
-        import onnxruntime as ort
+                 alpha: float = DEFAULT_ALPHA, strict_gpu: bool = False):
+        from ._runtime import make_session, layout_session
+        factory = layout_session if model_path is None else make_session
         if model_path is None:
             from .model_files import ensure_weight
             try:
                 model_path = ensure_weight(MODEL_FILE)
+            except MemoryError:
+                raise
             except Exception as e:
                 raise RuntimeError(
                     f"Could not get the reading-order weights '{MODEL_FILE}': {e}\n"
                     f"Put the file in occular/weights/ or check access to Hugging Face."
                 ) from e
-        so = ort.SessionOptions()
-        so.intra_op_num_threads = max(1, int(num_threads))
-        so.inter_op_num_threads = 1
-        providers = ["CPUExecutionProvider"]
-        if gpu and "CUDAExecutionProvider" in ort.get_available_providers():
-            providers.insert(0, "CUDAExecutionProvider")
-        self.session = ort.InferenceSession(str(model_path), so, providers=providers)
+        self.session = factory(model_path, num_threads, gpu, strict_gpu)
+        self._run_lock = None
+        if gpu:
+            from ._lazy import get_or_load
+            from ._runtime import session_on_gpu
+            if session_on_gpu(self.session):
+                self._run_lock = get_or_load(_order_locks, self.session, Lock)
         self.alpha = float(alpha)
 
     def order_units(self, feats: np.ndarray, labels: np.ndarray) -> List[int]:
         if len(labels) <= 1:
             return list(range(len(labels)))
-        pair, succ = self.session.run(None, {"feats": feats[None].astype(np.float32),
-                                             "labels": labels[None].astype(np.int64)})
+        inputs = {"feats": feats[None].astype(np.float32),
+                  "labels": labels[None].astype(np.int64)}
+        if self._run_lock is None:
+            pair, succ = self.session.run(None, inputs)
+        else:
+            with self._run_lock:
+                pair, succ = self.session.run(None, inputs)
+        for matrix in (pair, succ):
+            tensor("reading order", matrix, (1, len(labels), len(labels)))
         return hybrid_decode(pair[0], succ[0], self.alpha)
 
     def order_lines(self, line_boxes: Sequence[Sequence[float]], regions: Sequence, width: float,

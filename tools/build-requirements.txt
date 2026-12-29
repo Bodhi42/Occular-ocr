@@ -1,0 +1,7 @@
+build==1.6.1
+maturin==1.17.0
+setuptools==84.2.1
+wheel==0.48.0
+twine==7.0.0
+packaging==26.4
+auditwheel==6.8.2; sys_platform=="linux"

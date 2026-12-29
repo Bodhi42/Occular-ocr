@@ -11,7 +11,7 @@
 воркеров ограничено свободной памятью.
 """
 import os
-import re
+import ast
 import sys
 import warnings
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -115,7 +115,45 @@ def auto_workers(n_tasks: int, threads_per_worker: int = 1) -> int:
     return max(1, n)
 
 
+def select_workers(pipeline, n_tasks: int, requested: Optional[int]) -> int:
+    """Respect an explicit limit. Auto must not replicate a live CUDA session."""
+    if requested is not None:
+        return max(1, min(requested, n_tasks))
+    if getattr(pipeline, "gpu", False):
+        from ._runtime import active_sessions, session_on_gpu
+        if any(session_on_gpu(session) for session in active_sessions(pipeline).values()):
+            return 1
+    return auto_workers(n_tasks)
+
+
 _warned = False
+
+
+def _guarded(main, source):
+    # Locate the actual module call site. A guard elsewhere in the file
+    # cannot protect an unguarded top-level call during spawn.
+    frame = sys._getframe(1)
+    line = None
+    while frame is not None:
+        if (frame.f_globals is vars(main) and frame.f_code.co_name == "<module>"
+                and frame.f_code.co_filename == main.__file__):
+            line = frame.f_lineno
+            break
+        frame = frame.f_back
+    if line is None:  # e.g. unguarded import-time work dispatched to a thread
+        return False
+    for node in ast.parse(source).body:
+        if not isinstance(node, ast.If):
+            continue
+        test = node.test
+        if (isinstance(test, ast.Compare) and len(test.ops) == 1
+                and isinstance(test.ops[0], ast.Eq)
+                and isinstance(test.left, ast.Name) and test.left.id == "__name__"
+                and isinstance(test.comparators[0], ast.Constant)
+                and test.comparators[0].value == "__main__"):
+            if node.body[0].lineno <= line <= node.body[-1].end_lineno:
+                return True
+    return False
 
 
 def processes_safe() -> bool:
@@ -132,10 +170,17 @@ def processes_safe() -> bool:
     path = getattr(main, "__file__", None)
     if not path:
         return True
+    from zipimport import zipimporter
+    loader = getattr(main, "__loader__", None)
     try:
-        with open(path, encoding="utf-8", errors="ignore") as f:
-            guarded = re.search(r"""if\s+__name__\s*==\s*['"]__main__['"]""", f.read()) is not None
-    except OSError:
+        # pip's Windows .exe contains a zip entry, not a readable filesystem path.
+        if isinstance(loader, zipimporter):
+            source = loader.get_source("__main__") or ""
+        else:
+            with open(path, encoding="utf-8", errors="ignore") as f:
+                source = f.read()
+        guarded = _guarded(main, source)
+    except (OSError, ImportError, UnicodeError, SyntaxError, ValueError):
         guarded = False
     if not guarded and not _warned:
         _warned = True

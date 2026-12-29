@@ -16,7 +16,7 @@ Occular OCR Package
     ocr document.pdf --workers 4
 """
 
-__version__ = "0.5.2"
+__version__ = "0.6.1"
 
 import os
 from typing import Union, List, Dict, Optional
@@ -30,7 +30,9 @@ from .pipeline import OCRPipeline as _OCRPipelineBase, get_optimal_workers
 from .model_files import (model_info, download_reading_order, reading_order_ready, WEIGHTS_DIR,
                           download_layout, layout_ready)
 from .layout import LayoutDetector, LayoutRegion, LayoutResult, LAYOUT_LABELS
-from .settings import Settings
+from .settings import GPU, Settings
+from .handwritten import (read_handwritten_line, read_handwritten_lines,
+                          clear_handwritten_cache, pipeline as _handwritten_pipeline)
 
 
 # ============================================================================
@@ -87,30 +89,43 @@ def _normalize_languages(languages, arch=None):
 
 
 def _build_pipeline(deskew, lm, num_threads, gpu, reading_order=True, languages=None,
-                    orientation=False, arch=None, tables=False):
+                    orientation=False, arch=None, tables=False, strict_gpu=False, decoder="auto", handwritten=False):
     """Собрать конвейер. languages=None → русский распознаватель (ru/en) по умолчанию;
     список языков или 'auto' → мультиязычный роутер (русская + 12 кир-языков)."""
     _ensure_registered()
+    if type(handwritten) is not bool:
+        raise TypeError("handwritten must be bool")
+    if handwritten:
+        return _handwritten_pipeline(gpu, strict_gpu, shared=True, num_threads=num_threads, recognizer=arch,
+                                     languages=languages, tables=tables, orientation=orientation,
+                                     decoder=decoder != "auto")
     rec_name, rec_kwargs = _normalize_languages(languages, arch)
+    if decoder != "auto":
+        from ._decoder_backend import validate_decoder
+        validate_decoder(decoder, lm)
+        rec_kwargs = dict(rec_kwargs or {}, decoder=decoder)
     return _OCRPipelineBase(detector_name="dbnet-onnx", recognizer_name=rec_name,
                             recognizer_kwargs=rec_kwargs,
                             deskew=deskew, reading_order=reading_order, lm=lm,
-                            num_threads=num_threads, gpu=gpu, orientation=orientation, tables=tables)
+                            num_threads=num_threads, gpu=gpu, orientation=orientation, tables=tables, strict_gpu=strict_gpu)
 
 
 def ocr(file_path: str, *, deskew: bool = True, lm: bool = True,
-        num_threads: Optional[int] = None, gpu: bool = False,
+        num_threads: Optional[int] = None, gpu: GPU = "auto",
         languages=None, orientation: bool = False, recognizer: Optional[str] = None,
-        tables: bool = False, reading_order: bool = True) -> Union[str, List[str]]:
+        tables: bool = False, reading_order: bool = True, strict_gpu: bool = False, decoder: str = "auto", handwritten: bool = False) -> Union[str, List[str]]:
     """
     Распознать текст из изображения или PDF.
 
     Args:
+        handwritten: экспериментальный MC2. Все страницы PDF рендерятся целиком.
         file_path: путь к файлу (изображение или PDF)
         deskew: выпрямлять наклон скана (по умолчанию True)
         lm: beam-CTC + языковая модель для декодирования (по умолчанию True; False = быстрый greedy)
         num_threads: потоков на страницу (None = min(доступные, 8))
-        gpu: исполнять на GPU/CUDA (нужен пакет onnxruntime-gpu; иначе CPU)
+        gpu: "auto" выбирает CUDA при наличии, False задаёт CPU, True предупреждает об откате на CPU
+        decoder: auto, python или rust для beam+LM. При lm=False используется greedy.
+        strict_gpu: требовать CUDA при gpu="auto" или True. Несовместимо с gpu=False.
         orientation: определять поворот страницы (0/90/180/270°) и выпрямлять (по умолчанию False)
         recognizer: 'svtr_lcnet' (по умолчанию), 'svtr_t' или экспериментальная
             'svtr_lcnet_wsp' (только RU/EN, CPU; исходные веса остаются по умолчанию)
@@ -134,7 +149,7 @@ def ocr(file_path: str, *, deskew: bool = True, lm: bool = True,
     """
     from .tables import compose_text
     pipeline = _build_pipeline(deskew, lm, num_threads, gpu, reading_order=reading_order, languages=languages,
-                               orientation=orientation, arch=recognizer, tables=tables)
+                               orientation=orientation, arch=recognizer, tables=tables, strict_gpu=strict_gpu, decoder=decoder, handwritten=handwritten)
 
     path = Path(file_path)
     if path.suffix.lower() == '.pdf':
@@ -147,18 +162,21 @@ def ocr(file_path: str, *, deskew: bool = True, lm: bool = True,
 
 
 def ocr_detailed(file_path: str, *, deskew: bool = True, lm: bool = True,
-                 num_threads: Optional[int] = None, gpu: bool = False,
+                 num_threads: Optional[int] = None, gpu: GPU = "auto",
                  languages=None, orientation: bool = False, recognizer: Optional[str] = None,
-                 tables: bool = False, reading_order: bool = True) -> List[Dict]:
+                 tables: bool = False, reading_order: bool = True, strict_gpu: bool = False, decoder: str = "auto", handwritten: bool = False) -> List[Dict]:
     """
     Распознать текст с полной информацией (координаты, confidence).
 
     Args:
+        handwritten: экспериментальный MC2. Все страницы PDF рендерятся целиком.
         file_path: путь к файлу
         deskew: выпрямлять наклон скана (по умолчанию True)
         lm: beam-CTC + языковая модель для декодирования (по умолчанию True; False = быстрый greedy)
         num_threads: потоков на страницу (None = min(доступные, 8))
-        gpu: исполнять на GPU/CUDA (нужен пакет onnxruntime-gpu; иначе CPU)
+        gpu: "auto" выбирает CUDA при наличии, False задаёт CPU, True предупреждает об откате на CPU
+        decoder: auto, python или rust для beam+LM. При lm=False используется greedy.
+        strict_gpu: требовать CUDA при gpu="auto" или True. Несовместимо с gpu=False.
         orientation: определять поворот страницы (0/90/180/270°) и выпрямлять (по умолчанию False)
         recognizer: 'svtr_lcnet' (по умолчанию), 'svtr_t' или 'svtr_lcnet_wsp' (experimental, RU/EN, CPU)
         languages: язык(и) текста (см. ocr()). None — русская модель (ru/en); список кодов или
@@ -177,7 +195,7 @@ def ocr_detailed(file_path: str, *, deskew: bool = True, lm: bool = True,
         ...     print(f"{r['text']} ({r['confidence']:.2f})")
     """
     pipeline = _build_pipeline(deskew, lm, num_threads, gpu, reading_order=reading_order, languages=languages,
-                               orientation=orientation, arch=recognizer, tables=tables)
+                               orientation=orientation, arch=recognizer, tables=tables, strict_gpu=strict_gpu, decoder=decoder, handwritten=handwritten)
 
     path = Path(file_path)
     if path.suffix.lower() == '.pdf':
@@ -190,10 +208,25 @@ def ocr_detailed(file_path: str, *, deskew: bool = True, lm: bool = True,
 # Продвинутый API
 # ============================================================================
 
+def _settings_overlay(init):
+    """Capture only supplied keywords before Python fills in constructor defaults."""
+    from dataclasses import replace
+    from functools import wraps
+
+    @wraps(init)
+    def configure(self, settings=None, **kwargs):
+        if settings is not None:
+            return init(self, replace(settings, **kwargs))
+        return init(self, **kwargs)
+
+    return configure
+
+
 class OCRPipeline:
     """
     OCR Pipeline для продвинутых пользователей.
 
+    gpu="auto" выбирает CUDA по активной сессии или CPU. gpu=False отключает проверку CUDA.
     Настройки — через объект Settings или отдельные kwargs (deskew, reading_order, num_threads).
 
     Example:
@@ -202,6 +235,7 @@ class OCRPipeline:
         >>> text = pipeline.get_text("photo.png")
     """
 
+    @_settings_overlay
     def __init__(
         self,
         settings: Optional[Settings] = None,
@@ -210,13 +244,16 @@ class OCRPipeline:
         reading_order: bool = True,
         lm: bool = True,
         num_threads: Optional[int] = None,
-        gpu: bool = False,
+        gpu: GPU = "auto",
         detector: Optional[str] = None,
         recognizer: Optional[str] = None,
         languages=None,
         orientation: bool = False,
         unwarp: Union[bool, str] = False,
-        tables: bool = False
+        tables: bool = False,
+        strict_gpu: bool = False,
+        decoder: str = "auto",
+        handwritten: bool = False
     ):
         _ensure_registered()
 
@@ -225,9 +262,15 @@ class OCRPipeline:
             settings = Settings(deskew=deskew, reading_order=reading_order, lm=lm,
                                 num_threads=num_threads, gpu=gpu, orientation=orientation,
                                 detector=detector, recognizer=recognizer, languages=languages,
-                                unwarp=unwarp, tables=tables)
+                                unwarp=unwarp, tables=tables, strict_gpu=strict_gpu, decoder=decoder, handwritten=handwritten)
         self.settings = settings
         s = settings
+        if s.handwritten:
+            self._pipeline = _handwritten_pipeline(
+                s.gpu, s.strict_gpu, num_threads=s.num_threads, detector=s.detector, recognizer=s.recognizer,
+                languages=s.languages, orientation=s.orientation, tables=s.tables,
+                unwarp=s.unwarp, decoder=s.decoder != "auto")
+            return
 
         detector = s.detector or "dbnet-onnx"
         # s.recognizer — обычно АРХИТЕКТУРА ('svtr_lcnet' | 'svtr_t'); имя из реестра
@@ -238,6 +281,10 @@ class OCRPipeline:
         else:
             recognizer, rec_kwargs = _normalize_languages(s.languages, s.recognizer)
 
+        if s.decoder != "auto":
+            from ._decoder_backend import validate_decoder
+            validate_decoder(s.decoder, s.lm)
+            rec_kwargs = dict(rec_kwargs or {}, decoder=s.decoder)
         self._pipeline = _OCRPipelineBase(
             detector_name=detector,
             recognizer_name=recognizer,
@@ -249,8 +296,20 @@ class OCRPipeline:
             num_threads=s.num_threads,
             gpu=s.gpu,
             unwarp=s.unwarp,
+            strict_gpu=s.strict_gpu,
             tables=s.tables
         )
+
+    def runtime_info(self) -> Dict:
+        """Requested, selected and active devices, fallback reason and live ONNX sessions.
+
+        A CUDA session may still assign individual operations to CPU. Use ORT
+        profiling for per-node placement. Call again after the first page.
+        """
+        if self.settings.handwritten:
+            return self._pipeline.runtime_info()
+        from ._runtime import runtime_info
+        return runtime_info(self._pipeline)
 
     def process_image(self, image_path: str) -> List[Dict]:
         """
@@ -277,7 +336,7 @@ class OCRPipeline:
             pdf_path: путь к PDF
             dpi: разрешение рендеринга (default: 300)
             force_ocr: принудительно OCR даже для векторных PDF
-            workers: сколько страниц параллельно, отдельными процессами (None = авто по ядрам и памяти,
+            workers: сколько страниц параллельно, отдельными процессами (None = один процесс на CUDA, на CPU авто по ядрам и памяти,
                 до 16; 1 = последовательно). Нужен `if __name__ == "__main__":` в главном скрипте —
                 иначе потоки (до 8)
 
@@ -317,6 +376,7 @@ __all__ = [
     # Простой API
     "ocr",
     "ocr_detailed",
+    "read_handwritten_line", "read_handwritten_lines", "clear_handwritten_cache",
     # Продвинутый API
     "OCRPipeline",
     "Settings",

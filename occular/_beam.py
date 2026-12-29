@@ -54,11 +54,12 @@ def _merge_tokens(token_1, token_2):
 def _merge_beams(beams):
     """Merge beams that read the same (text, partial word, last char); sum their probabilities."""
     beam_dict = {}
-    for text, next_word, word_part, last_char, logit_score in beams:
-        key = (_merge_tokens(text, next_word), word_part, last_char)
+    for beam in beams:
+        text, next_word, word_part, last_char, logit_score = beam
+        key = (_merge_tokens(text, next_word) if next_word else text, word_part, last_char)
         prev = beam_dict.get(key)
         if prev is None:
-            beam_dict[key] = (text, next_word, word_part, last_char, logit_score)
+            beam_dict[key] = beam
         else:
             beam_dict[key] = (text, next_word, word_part, last_char,
                               _sum_log_scores(prev[-1], logit_score))
@@ -132,7 +133,7 @@ class BeamSearchDecoder:
         lm = self._lm
         new_beams = []
         for text, next_word, word_part, last_char, logit_score in beams:
-            new_text = _merge_tokens(text, next_word)
+            new_text = _merge_tokens(text, next_word) if next_word else text
             cache_key = (new_text, is_eos)
             if cache_key not in cached_lm_scores:
                 prev_raw_lm_score, start_state = cached_lm_scores[(text, False)]

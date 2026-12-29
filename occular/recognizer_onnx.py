@@ -5,8 +5,9 @@
 """
 
 import sys
-import threading
+from ._lazy import lazy_attr
 import numpy as np
+from ._validation import aligned, recognized, tensor
 import cv2
 from typing import List, Tuple
 from pathlib import Path
@@ -71,7 +72,10 @@ class CRNNRecognizerONNX:
 
     def __init__(self, languages: List[str] = None, num_threads: int = 4, gpu: bool = False,
                  lm: bool = True, onnx_file: str = None, charset_file: str = None,
-                 arch: str = DEFAULT_ARCH, family: str = "ru"):
+                 arch: str = DEFAULT_ARCH, family: str = "ru", strict_gpu: bool = False,
+                 decoder: str = "auto"):
+        from ._decoder_backend import validate_decoder
+        self.decoder_mode = validate_decoder(decoder, lm)
         # Файлы берутся из архитектуры; onnx_file/charset_file — явное переопределение.
         _validate_wsp_options(arch, gpu, languages, family, onnx_file, charset_file)
         self.arch = arch
@@ -83,7 +87,6 @@ class CRNNRecognizerONNX:
         self.lm = bool(lm)          # beam-CTC + языковая модель (по умолчанию ВКЛ)
         self._onnx_file = onnx_file  # вариант модели: русская (дефолт) или кириллическая-12
         self._lm_decoder = None
-        self._lm_lock = threading.Lock()   # ленивая инициализация LM — потокобезопасно (общий инстанс у PDF-воркеров)
         from .model_files import ensure_weight
         charset_path = Path(ensure_weight(charset_file))
         if arch == WSP_ARCH:
@@ -94,11 +97,9 @@ class CRNNRecognizerONNX:
                                    "recognizer_charset.txt SHA-256 mismatch.")
         # Charset: индекс 0 = CTC blank; символ для класса k = vocab[k-1] (как rec_data.Charset)
         self.vocab = charset_path.read_text(encoding='utf-8').split('\n')
-        try: cv2.setNumThreads(max(1, int(num_threads)))  # OpenCV по умолч. берёт все ядра
-        except Exception: pass
-
-        from ._runtime import make_session, session_on_gpu
-        self.session = make_session(ensure_weight(self._onnx_file), num_threads, gpu)
+        from ._runtime import configure_opencv, shared_session, session_on_gpu
+        configure_opencv(num_threads)
+        self.session = shared_session(ensure_weight(self._onnx_file), num_threads, gpu, strict_gpu)
         if arch == WSP_ARCH:
             classes = self.session.get_outputs()[0].shape[-1]
             if isinstance(classes, int) and classes != len(self.vocab) + 1:
@@ -110,7 +111,9 @@ class CRNNRecognizerONNX:
 
     def _infer(self, batch: np.ndarray) -> np.ndarray:
         """batch [B,3,48,W] fp32 -> логиты [B,T,C] (ONNX Runtime, CPU или CUDA)."""
-        return self.session.run(None, {self.input_name: batch})[0]
+        outputs = self.session.run(None, {self.input_name: batch})
+        aligned("SVTR logits", outputs, 1)
+        return tensor("logits", outputs[0], (len(batch), None, len(self.vocab) + 1))
 
     def _ensure_lm(self):
         """Лениво построить beam+LM-декодер при первом реальном распознавании.
@@ -118,12 +121,8 @@ class CRNNRecognizerONNX:
         (например, чисто-векторный PDF). Потокобезопасно."""
         if self._lm_decoder is not None:
             return self._lm_decoder
-        with self._lm_lock:
-            if self._lm_decoder is None:
-                # при первом создании качает LM с HF / берёт OCCULAR_LM_DIR
-                from .decoder_lm import LMDecoder
-                self._lm_decoder = LMDecoder(self.vocab)
-        return self._lm_decoder
+        from .decoder_lm import LMDecoder
+        return lazy_attr(self, "_lm_decoder", lambda: LMDecoder(self.vocab, decoder=self.decoder_mode))
 
     def _decode(self, logits_1tc: np.ndarray) -> Tuple[str, float]:
         """beam+LM если включён, иначе greedy. LM строится лениво при первом вызове."""
@@ -161,6 +160,7 @@ class CRNNRecognizerONNX:
         if not quads:
             return []
         per_line = self.logits_per_line(image, quads)
+        aligned("line logits", per_line, len(quads))
         valid = [i for i, lg in enumerate(per_line) if lg is not None]
         results = [("", 0.0)] * len(quads)
         if not valid:
@@ -171,16 +171,46 @@ class CRNNRecognizerONNX:
             decoded = self._ensure_lm().decode_many([per_line[i] for i in valid])
         else:
             decoded = [self._ctc_decode(per_line[i]) for i in valid]
+        recognized(decoded, len(valid))
         for i, dec in zip(valid, decoded):
             results[i] = dec
         return results
 
+    @staticmethod
+    def input_width(crop):
+        h, w = crop.shape[:2]
+        return min(MAX_WIDTH, max(8, int(round(w * INPUT_HEIGHT / h))))
+
+    def score_crops(self, crops):
+        """Group identical widths only. No new pixels or CTC frames."""
+        groups = {}
+        result = [("", 0.0)] * len(crops)
+        for i, crop in enumerate(crops):
+            if crop is None or crop.ndim < 2 or min(crop.shape[:2]) < 4:
+                continue
+            x = self._preprocess_single(crop)
+            groups.setdefault(x.shape[-1], []).append((i, x))
+        indices, logits = [], []
+        for width in sorted(groups):
+            group = groups[width]
+            for start in range(0, len(group), 16):
+                batch = group[start:start + 16]
+                y = self._infer(np.stack([x for _, x in batch]))
+                for j, (i, _) in enumerate(batch):
+                    indices.append(i)
+                    logits.append(y[j:j+1])
+        if indices:
+            decoded = (self._ensure_lm().decode_many(logits) if self.lm else
+                       [self._ctc_decode(x) for x in logits])
+            recognized(decoded, len(indices))
+            for i, (text, conf) in zip(indices, decoded):
+                result[i] = (text, float(conf))
+        return result
+
     def _preprocess_single(self, image: np.ndarray) -> np.ndarray:
         """RGB-кроп (из пайплайна) → BGR (модель училась на cv2-BGR), ресайз H48 var-cap640, норма [-1,1]."""
         img = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
-        h, w = img.shape[:2]
-        new_w = max(8, int(round(w * INPUT_HEIGHT / h)))
-        new_w = min(new_w, MAX_WIDTH)
+        new_w = self.input_width(img)
         img = cv2.resize(img, (new_w, INPUT_HEIGHT))
         x = ((img.astype(np.float32) / 255.0 - 0.5) / 0.5).transpose(2, 0, 1)  # [-1,1], CHW
         return x
@@ -210,6 +240,9 @@ class CRNNRecognizerONNX:
 
     def _ctc_decode(self, logits: np.ndarray) -> Tuple[str, float]:
         """CTC best-path: argmax → схлопнуть повторы → убрать blank(0). Символ k → vocab[k-1]."""
+        tensor("logits", logits, (1, None, len(self.vocab) + 1))
+        if logits.shape[1] == 0:
+            return "", 0.0
         exp = np.exp(logits - logits.max(axis=-1, keepdims=True))
         probs = exp / exp.sum(axis=-1, keepdims=True)
 

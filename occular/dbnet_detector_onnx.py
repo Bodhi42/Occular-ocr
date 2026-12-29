@@ -7,6 +7,7 @@
 
 import sys
 import numpy as np
+from ._validation import tensor
 import cv2
 from typing import List
 import pyclipper
@@ -15,6 +16,8 @@ import pyclipper
 VAL = 1280                                                  # длинная сторона (как на валидации)
 MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+# Same FP32 expression as the original ImageNet normalization for all byte values.
+_NORMALIZED = ((np.arange(256, dtype=np.float32)[:, None] / 255.0 - MEAN) / STD).T.copy()
 # CANON нашего детектора (canon-metric.md — не менять без записи в вики)
 BIN_T = 0.3          # бинаризация prob-карты
 SCORE_T = 0.5        # средний prob внутри контура
@@ -26,14 +29,12 @@ MAX_CAND = 500
 class DBNetDetectorONNX:
     """Text detector using ONNX Runtime (ResNet50 backbone, RGB+ImageNet)."""
 
-    def __init__(self, num_threads: int = 4, gpu: bool = False):
-        try:
-            cv2.setNumThreads(max(1, int(num_threads)))     # OpenCV по умолч. берёт все ядра
-        except Exception:
-            pass
+    def __init__(self, num_threads: int = 4, gpu: bool = False, strict_gpu: bool = False):
+        from ._runtime import configure_opencv
+        configure_opencv(num_threads)
         from .model_files import ensure_weight
         from ._runtime import make_session, session_on_gpu
-        self.session = make_session(ensure_weight("detector_dbnet_fp32.onnx"), num_threads, gpu)
+        self.session = make_session(ensure_weight("detector_dbnet_fp32.onnx"), num_threads, gpu, strict_gpu)
         self.input_name = self.session.get_inputs()[0].name  # 'x'
         print(f"Loaded DBNet detector ({'GPU/CUDA' if session_on_gpu(self.session) else 'CPU'}, "
               f"threads={max(1, int(num_threads))})", file=sys.stderr)
@@ -42,7 +43,8 @@ class DBNetDetectorONNX:
         """Detect text regions. image — RGB (как отдаёт пайплайн; наш детектор училс на RGB)."""
         orig_h, orig_w = image.shape[:2]
         input_tensor, scale = self._preprocess(image)
-        prob_map = self.session.run(None, {self.input_name: input_tensor})[0][0]        # 'prob' → (H,W)
+        raw = self.session.run(None, {self.input_name: input_tensor})[0]
+        prob_map = tensor("DBNet", raw, (1, *input_tensor.shape[2:]))[0]        # 'prob' → (H,W)
         return self._postprocess(prob_map, scale, orig_w, orig_h)
 
     def _preprocess(self, image: np.ndarray):
@@ -51,9 +53,22 @@ class DBNetDetectorONNX:
         s = VAL / max(h, w)
         nw, nh = max(1, int(round(w * s))), max(1, int(round(h * s)))
         resized = cv2.resize(image, (nw, nh))
-        canvas = np.full((VAL, VAL, 3), 255, np.uint8)
-        canvas[:nh, :nw] = resized
-        tensor = ((canvas.astype(np.float32) / 255.0 - MEAN) / STD).transpose(2, 0, 1)[np.newaxis, ...].astype(np.float32)
+        if resized.dtype != np.uint8 or resized.ndim != 3 or resized.shape[-1] != 3:
+            # Preserve the original conversion/errors for low-level callers.
+            canvas = np.full((VAL, VAL, 3), 255, np.uint8)
+            canvas[:nh, :nw] = resized
+            resized = canvas
+            nh = nw = VAL
+        # Write CHW directly. ORT otherwise materializes a contiguous copy
+        # of the transposed HWC tensor on every call.
+        tensor = np.empty((1, 3, VAL, VAL), dtype=np.float32)
+        # Avoid the partially built tuple in cv2.split when another thread inspects the heap.
+        for i in range(3):
+            channel = cv2.extractChannel(resized, i)
+            plane = tensor[0, i]
+            cv2.LUT(channel, _NORMALIZED[i], dst=plane[:nh, :nw])
+            plane[nh:, :] = _NORMALIZED[i, 255]
+            plane[:nh, nw:] = _NORMALIZED[i, 255]
         return tensor, s
 
     def _postprocess(self, prob_map, scale, orig_w, orig_h):
@@ -106,7 +121,8 @@ class DBNetDetectorONNX:
         polygon, ось), НЕ теряя угол. Пороги/веса/анклип идентичны detect(). Опционален (флаг пайплайна)."""
         orig_h, orig_w = image.shape[:2]
         input_tensor, scale = self._preprocess(image)
-        prob_map = self.session.run(None, {self.input_name: input_tensor})[0][0]
+        raw = self.session.run(None, {self.input_name: input_tensor})[0]
+        prob_map = tensor("DBNet", raw, (1, *input_tensor.shape[2:]))[0]
         return self._postprocess_regions(prob_map, scale, orig_w, orig_h)
 
     def _postprocess_regions(self, prob_map, scale, orig_w, orig_h):

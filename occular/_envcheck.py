@@ -49,8 +49,7 @@ VCREDIST_URL = "https://aka.ms/vc14/vc_redist.x64.exe"
 def _msvc_runtime():
     """Windows без Visual C++ Redistributable: pyclipper, onnxruntime и pymupdf не грузятся с невнятным
     «DLL load failed» (им нужен msvcp140.dll, его нет ни в чистой Windows, ни в Python с python.org).
-    Колесо win_amd64 везёт рантайм с собой (_winrt.preload) — сюда попадаем только с универсальным
-    колесом (Windows на ARM, сборка из исходников) или если подгрузка не удалась."""
+    В экспериментальной упаковке нет встроенных DLL или загрузчика .pth."""
     if sys.platform != "win32":
         return
     from . import _winrt

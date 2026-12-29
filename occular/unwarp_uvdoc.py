@@ -18,6 +18,7 @@ Hugging Face (model_id) или в локальной папке; дефолта 
 from __future__ import annotations
 import os
 import numpy as np
+from ._validation import tensor
 
 ONNX_NAME = "model.onnx"
 
@@ -25,7 +26,7 @@ ONNX_NAME = "model.onnx"
 class UVDocUnwarper:
     """Обёртка над ONNX-графом UVDoc."""
 
-    def __init__(self, model_id: str = None, gpu: bool = False, num_threads: int = 4, device: str = None):
+    def __init__(self, model_id: str = None, gpu: bool = False, num_threads: int = 4, device: str = None, strict_gpu: bool = False):
         if not model_id:
             raise ValueError(
                 "UVDocUnwarper: pass model_id = a Hugging Face repo or a local folder with the UVDoc model.onnx "
@@ -33,8 +34,8 @@ class UVDocUnwarper:
             )
         if device is not None:                          # совместимость со старым API (device="cuda"/"cpu")
             gpu = str(device).startswith("cuda")
-        from ._runtime import make_session
-        self.session = make_session(self._resolve(model_id), num_threads, gpu)
+        from ._runtime import shared_session
+        self.session = shared_session(self._resolve(model_id), num_threads, gpu, strict_gpu)
 
     @staticmethod
     def _resolve(model_id: str) -> str:
@@ -62,5 +63,5 @@ class UVDocUnwarper:
         elif image_bgr.shape[2] != 3:
             return image_bgr
         x = (np.ascontiguousarray(image_bgr).transpose(2, 0, 1)[None].astype(np.float32) / np.float32(255.0))
-        rect = self.session.run(None, {"image": x})[0][0]       # (3,H,W) в [0,1]
+        rect = tensor("UVDoc", self.session.run(None, {"image": x})[0], x.shape)[0]       # (3,H,W) в [0,1]
         return (np.clip(rect * np.float32(255.0), 0, 255)).astype(np.uint8).transpose(1, 2, 0).copy()

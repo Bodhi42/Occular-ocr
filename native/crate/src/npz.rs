@@ -61,11 +61,58 @@ fn rd_u64(b: &[u8], i: usize) -> usize {
     u64::from_le_bytes(b[i..i + 8].try_into().unwrap()) as usize
 }
 
+fn checked(buf: &[u8], start: usize, len: usize) -> Result<(), String> {
+    if start > buf.len() || len > buf.len() - start {
+        return Err("truncated NPZ or invalid offset".into());
+    }
+    Ok(())
+}
+
+// ZIP uses the reflected IEEE CRC-32. Process eight bytes at once directly
+// from the mapping, without allocating or copying whole array members.
+const fn crc_tables() -> [[u32; 256]; 8] {
+    let mut tables = [[0; 256]; 8];
+    let mut i = 0;
+    while i < 256 {
+        let mut x = i as u32;
+        let mut j = 0;
+        while j < 64 {
+            x = (x >> 1) ^ (0xedb88320 & (0u32.wrapping_sub(x & 1)));
+            if j % 8 == 7 {
+                tables[j / 8][i] = x;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    tables
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    static T: [[u32; 256]; 8] = crc_tables();
+    let mut state = !0u32;
+    let mut chunks = data.chunks_exact(8);
+    for b in &mut chunks {
+        let low = state.to_le_bytes();
+        state = T[7][(b[0] ^ low[0]) as usize]
+            ^ T[6][(b[1] ^ low[1]) as usize]
+            ^ T[5][(b[2] ^ low[2]) as usize]
+            ^ T[4][(b[3] ^ low[3]) as usize]
+            ^ T[3][b[4] as usize]
+            ^ T[2][b[5] as usize]
+            ^ T[1][b[6] as usize]
+            ^ T[0][b[7] as usize];
+    }
+    for &b in chunks.remainder() {
+        state = (state >> 8) ^ T[0][(state as u8 ^ b) as usize];
+    }
+    !state
+}
+
 impl Npz {
     pub fn open(path: &str) -> Result<Npz, String> {
         let file = File::open(path).map_err(|e| format!("не открыть {path}: {e}"))?;
-        // SAFETY: файл весов не переписывается на ходу; при подмене получим мусор, но не UB
-        // в смысле памяти процесса — как и любая другая работа с mmap файлов.
+        // SAFETY: callers must keep the mapped weight file immutable for its entire lifetime.
         let map = unsafe { Mmap::map(&file) }.map_err(|e| format!("mmap {path}: {e}"))?;
         let buf: &[u8] = &map;
 
@@ -87,6 +134,7 @@ impl Npz {
                 return Err("ожидался локатор zip64".into());
             }
             let z64 = rd_u64(buf, loc + 8);
+            checked(buf, z64, 56)?;
             if &buf[z64..z64 + 4] != b"PK\x06\x06" {
                 return Err("ожидалась запись zip64".into());
             }
@@ -95,9 +143,13 @@ impl Npz {
         }
 
         // ── записи каталога
-        let mut entries = Vec::with_capacity(n_entries);
+        if n_entries > buf.len().saturating_sub(cd_off) / 46 {
+            return Err("invalid ZIP entry count".into());
+        }
+        let mut entries = Vec::new();
         let mut p = cd_off;
         for _ in 0..n_entries {
+            checked(buf, p, 46)?;
             if &buf[p..p + 4] != b"PK\x01\x02" {
                 return Err("повреждён центральный каталог".into());
             }
@@ -107,6 +159,7 @@ impl Npz {
             let extra_len = rd_u16(buf, p + 30);
             let comment_len = rd_u16(buf, p + 32);
             let mut local_off = rd_u32(buf, p + 42);
+            checked(buf, p + 46, name_len + extra_len + comment_len)?;
             let name = String::from_utf8_lossy(&buf[p + 46..p + 46 + name_len]).into_owned();
 
             // zip64-поля вынесены в extra (numpy пишет с force_zip64)
@@ -117,16 +170,22 @@ impl Npz {
                 while q + 4 <= ex_end {
                     let id = rd_u16(buf, q);
                     let sz = rd_u16(buf, q + 2);
+                    let end = q + 4 + sz;
+                    if end > ex_end {
+                        return Err("invalid ZIP64 extra field".into());
+                    }
                     if id == 0x0001 {
                         let mut r = q + 4;
                         if rd_u32(buf, p + 24) == 0xFFFF_FFFF {
                             r += 8; // несжатый размер
                         }
                         if comp_size == 0xFFFF_FFFF {
+                            checked(&buf[..end], r, 8)?;
                             comp_size = rd_u64(buf, r);
                             r += 8;
                         }
                         if local_off == 0xFFFF_FFFF {
+                            checked(&buf[..end], r, 8)?;
                             local_off = rd_u64(buf, r);
                         }
                         break;
@@ -135,21 +194,34 @@ impl Npz {
                 }
             }
             if method != 0 {
-                return Err(format!("{name}: архив со сжатием, нужен npz без компрессии"));
+                return Err(format!(
+                    "{name}: архив со сжатием, нужен npz без компрессии"
+                ));
             }
 
             // данные лежат после локального заголовка (его длины полей свои)
+            checked(buf, local_off, 30)?;
             if &buf[local_off..local_off + 4] != b"PK\x03\x04" {
                 return Err(format!("{name}: повреждён локальный заголовок"));
             }
             let l_name = rd_u16(buf, local_off + 26);
             let l_extra = rd_u16(buf, local_off + 28);
             let data_off = local_off + 30 + l_name + l_extra;
+            checked(&buf[..cd_off], data_off, comp_size)?;
+            if crc32(&buf[data_off..data_off + comp_size]) != rd_u32(buf, p + 16) as u32 {
+                return Err(format!("{name}: NPZ CRC32 mismatch"));
+            }
+            if entries.iter().any(|(key, _, _)| key == &name) {
+                return Err("duplicate NPZ entry".into());
+            }
             entries.push((name, data_off, comp_size));
             p += 46 + name_len + extra_len + comment_len;
         }
 
-        Ok(Npz { map: Arc::new(map), entries })
+        Ok(Npz {
+            map: Arc::new(map),
+            entries,
+        })
     }
 
     /// Колонка по имени массива (`"k1"` → запись `k1.npy`) с проверкой типа элемента.
@@ -160,7 +232,8 @@ impl Npz {
             .iter()
             .find(|(n, _, _)| *n == want)
             .ok_or_else(|| format!("в архиве нет {want}"))?;
-        let buf: &[u8] = &self.map;
+        let buf = &self.map[..off + len];
+        checked(buf, *off, 10)?;
         if &buf[*off..*off + 6] != b"\x93NUMPY" {
             return Err(format!("{want}: это не .npy"));
         }
@@ -168,11 +241,15 @@ impl Npz {
         let (hdr_len, hdr_at) = if major == 1 {
             (rd_u16(buf, *off + 8), *off + 10)
         } else {
+            checked(buf, *off, 12)?;
             (rd_u32(buf, *off + 8), *off + 12)
         };
+        checked(buf, hdr_at, hdr_len)?;
         let header = String::from_utf8_lossy(&buf[hdr_at..hdr_at + hdr_len]).into_owned();
         if !header.contains(&format!("'{dtype}'")) {
-            return Err(format!("{want}: ожидался dtype {dtype}, заголовок: {header}"));
+            return Err(format!(
+                "{want}: ожидался dtype {dtype}, заголовок: {header}"
+            ));
         }
         if header.contains("'fortran_order': True") {
             return Err(format!("{want}: fortran_order не поддерживается"));
@@ -180,7 +257,20 @@ impl Npz {
         let elem = if dtype.ends_with('8') { 8 } else { 4 };
         let data_off = hdr_at + hdr_len;
         let n_bytes = *len - (data_off - *off);
-        Ok(Col { map: self.map.clone(), off: data_off, len: n_bytes / elem })
+        let count = header
+            .split_once("'shape':")
+            .and_then(|(_, tail)| tail.split_once('('))
+            .and_then(|(_, tail)| tail.split_once(')'))
+            .and_then(|(shape, _)| shape.trim().strip_suffix(','))
+            .and_then(|n| n.trim().parse::<usize>().ok());
+        if n_bytes % elem != 0 || count != Some(n_bytes / elem) {
+            return Err(format!("{want}: invalid array shape"));
+        }
+        Ok(Col {
+            map: self.map.clone(),
+            off: data_off,
+            len: n_bytes / elem,
+        })
     }
 }
 
@@ -199,38 +289,35 @@ impl MappedVocab {
         let map = unsafe { Mmap::map(&file) }.map_err(|e| format!("mmap {path}: {e}"))?;
         let buf: &[u8] = &map;
 
-        let mut spans: Vec<(u32, u32)> = Vec::with_capacity(2_100_000);
+        if buf.len() > u32::MAX as usize || std::str::from_utf8(buf).is_err() {
+            return Err("expected a UTF-8 vocabulary smaller than 4 GiB".into());
+        }
+        let mut spans: Vec<(u32, u32)> = Vec::new();
         let mut start = 0usize;
         for i in 0..=buf.len() {
             if i == buf.len() || buf[i] == b'\n' {
                 let mut end = i;
-                while end > start && (buf[end - 1] == b'\r' || buf[end - 1] == b' ') {
+                if end > start && buf[end - 1] == b'\r' {
                     end -= 1;
                 }
-                if end > start {
+                if buf[start..end].iter().any(|b| !b.is_ascii_whitespace()) {
                     spans.push((start as u32, (end - start) as u32));
                 }
                 start = i + 1;
             }
         }
-        let base = buf.as_ptr();
-        // сортировка по содержимому без копирования слов
-        spans.sort_unstable_by(|a, b| unsafe {
-            let sa = std::slice::from_raw_parts(base.add(a.0 as usize), a.1 as usize);
-            let sb = std::slice::from_raw_parts(base.add(b.0 as usize), b.1 as usize);
-            sa.cmp(sb)
-        });
-        spans.dedup_by(|a, b| unsafe {
-            let sa = std::slice::from_raw_parts(base.add(a.0 as usize), a.1 as usize);
-            let sb = std::slice::from_raw_parts(base.add(b.0 as usize), b.1 as usize);
-            sa == sb
-        });
+        let word = |&(off, len): &(u32, u32)| &buf[off as usize..(off as usize + len as usize)];
+        spans.sort_unstable_by(|a, b| word(a).cmp(word(b)));
+        spans.dedup_by(|a, b| word(a) == word(b));
         spans.shrink_to_fit();
-        Ok(MappedVocab { map: Arc::new(map), spans })
+        Ok(MappedVocab {
+            map: Arc::new(map),
+            spans,
+        })
     }
 
     #[inline(always)]
-    fn word(&self, i: usize) -> &[u8] {
+    pub(super) fn word(&self, i: usize) -> &[u8] {
         let (o, l) = self.spans[i];
         &self.map[o as usize..o as usize + l as usize]
     }
@@ -238,17 +325,25 @@ impl MappedVocab {
     pub fn len(&self) -> usize {
         self.spans.len()
     }
+}
 
-    pub fn has_prefix(&self, p: &[u8]) -> bool {
-        let (mut lo, mut hi) = (0usize, self.spans.len());
-        while lo < hi {
-            let mid = (lo + hi) / 2;
-            if self.word(mid) < p {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        lo < self.spans.len() && self.word(lo).starts_with(p)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zip_crc_vectors() {
+        assert_eq!(crc32(b""), 0);
+        assert_eq!(crc32(b"123456789"), 0xcbf43926);
+    }
+
+    #[test]
+    fn checked_range_never_wraps() {
+        let b = &[0, 1, 2];
+        assert!(checked(b, 0, 3).is_ok());
+        assert!(checked(b, 3, 0).is_ok());
+        assert!(checked(b, 3, 1).is_err());
+        assert!(checked(b, 1, usize::MAX).is_err());
+        assert!(checked(b, usize::MAX, 1).is_err());
     }
 }

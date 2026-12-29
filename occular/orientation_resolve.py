@@ -14,9 +14,11 @@ ambiguous-path: вертикальная ось / near-square / низкая con
 Рекогнайзер НЕ обучается и его веса не трогаются — он только scorer. Ориентационная CNN в этой
 итерации НЕ обучается (см. §17): накапливаем hard-set для возможного будущего классификатора.
 """
+from collections import Counter
 from dataclasses import dataclass
 from typing import Optional, Tuple, Dict
 import numpy as np
+from ._validation import recognized
 import cv2
 
 from .orientation_geom import TextRegion, oriented_crop, unstack_vertical_text
@@ -54,10 +56,7 @@ def _score_crop(recognizer, crop: np.ndarray) -> Tuple[str, float]:
         return "", 0.0
     h, w = crop.shape[:2]
     quad = np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
-    try:
-        text, conf = recognizer.recognize(crop, [quad])[0]
-    except Exception:
-        return "", 0.0
+    text, conf = recognized(recognizer.recognize(crop, [quad]), 1)[0]
     return text, float(conf)
 
 
@@ -101,30 +100,97 @@ def _axial_crop(image: np.ndarray, region: TextRegion) -> np.ndarray:
 
 def resolve_region(image: np.ndarray, region: TextRegion, recognizer,
                    cfg: ResolveConfig = ResolveConfig()) -> ResolveResult:
-    """Обёртка: ни один битый регион не должен рушить страницу. При любом исключении в арбитраже
-    (вырожденный warp, пустой кроп и т.п.) — безопасный осевой фолбэк (LINE_0, 0°)."""
-    try:
-        return _resolve_region_impl(image, region, recognizer, cfg)
-    except Exception:
+    """Only degenerate geometry can fall back. Model failures propagate."""
+    return _resolve_region_impl(image, region, recognizer, cfg)
+
+
+def _resolve_region_impl(image, region, recognizer, cfg):
+    """Drive the same decision tree for a single region."""
+    steps = _candidates(image, region, cfg)
+    return _finish(steps, next(steps), recognizer)
+
+
+def _finish(steps, crop, recognizer):
+    while True:
+        result = _score_crop(recognizer, crop)
         try:
-            text, conf = _score_crop(recognizer, _axial_crop(image, region))
-        except Exception:
-            text, conf = "", 0.0
-        region.layout_type = "horizontal"; region.orientation_deg = 0
-        region.orientation_confidence = round(float(conf), 3)
-        return ResolveResult(text, conf, "LINE_0", 0, "horizontal",
-                             {"LINE_0": round(_cand_score(text, conf), 4)})
+            crop = steps.send(result)
+        except StopIteration as done:
+            return done.value
 
 
-def _resolve_region_impl(image: np.ndarray, region: TextRegion, recognizer,
-                   cfg: ResolveConfig = ResolveConfig()) -> ResolveResult:
-    """Выбрать канонический вход рекогнайзера для региона и вернуть текст + orientation/layout metadata.
+def resolve_regions(image, regions, recognizer, cfg=ResolveConfig()):
+    """Advance only candidates requested by the original arbitration rules.
 
-    v2 (анти-регресс): 0/180-арбитраж применяется ТОЛЬКО к неоднозначным регионам
-    (вертикальная ось или near-square). Горизонтальные строки — только 0° (deskew при заметном
-    наклоне, иначе осевой кроп как в старом пути), без флипа на 180 — иначе перевёрнутое чтение
-    цифр/кодов в буквы ложно выигрывает (напр. 044525225→SCCSCSPPO). 180/STACK берём лишь если
-    бьют LINE_0 на маржу."""
+    Each generator retains its region's geometry and scores. A completed
+    line leaves the next round. The input index determines output order.
+    """
+    results = [None] * len(regions)
+    # Limit live warps and logits even on pathological pages.
+    limit = 128
+    for start in range(0, len(regions), limit):
+        pending = [(i, _candidates(image, regions[i], cfg), None)
+                   for i in range(start, min(start + limit, len(regions)))]
+        primary = True
+        while pending:
+            active = []
+            for i, steps, score in pending:
+                try:
+                    crop = steps.send(score)
+                except StopIteration as done:
+                    results[i] = done.value
+                else:
+                    active.append((i, steps, crop))
+
+            # Do not defer a singleton's flip: it has the same shape as
+            # its primary crop, which avoids switching CUDA shapes twice.
+            if primary:
+                primary = False
+                widths = [recognizer.input_width(c) if c is not None and c.size else None
+                          for _, _, c in active]
+                counts = Counter(widths)
+                grouped = []
+                for (i, steps, crop), width in zip(active, widths):
+                    if width is not None and counts[width] > 1:
+                        grouped.append((i, steps, crop))
+                        continue
+                    results[i] = _finish(steps, crop, recognizer)
+                active = grouped
+            if not active:
+                break
+            scores = recognizer.score_crops([crop for _, _, crop in active])
+            recognized(scores, len(active))
+            pending = [(i, steps, score) for (i, steps, _), score in zip(active, scores)]
+    return results
+
+
+def _candidates(image: np.ndarray, region: TextRegion, cfg: ResolveConfig):
+    # Scoring happens in the driver, outside this geometry-only handler.
+    try:
+        return (yield from _geometry_candidates(image, region, cfg))
+    except cv2.error as exc:
+        if exc.code not in (cv2.Error.StsBadArg, cv2.Error.StsBadSize, cv2.Error.StsAssert):
+            raise
+    except (ValueError, OverflowError, np.linalg.LinAlgError):
+        pass
+    try:
+        crop = _axial_crop(image, region)
+    except (ValueError, OverflowError):
+        crop = None
+    text, conf = yield crop
+    region.layout_type = "horizontal"
+    region.orientation_deg = 0
+    region.orientation_confidence = round(float(conf), 3)
+    return ResolveResult(text, conf, "LINE_0", 0, "horizontal",
+                         {"LINE_0": round(_cand_score(text, conf), 4)})
+
+
+def _geometry_candidates(image, region, cfg):
+    """Yield one crop at a time. Each score determines the next candidate.
+
+    Both drivers use the same rules for probing a flip or stack and for
+    selecting the winner. The generator returns the final ResolveResult.
+    """
     scores: Dict[str, float] = {}
     ang = abs(region.local_angle_deg or 0.0)
     aspect = region.aspect_ratio or 1.0
@@ -134,12 +200,12 @@ def _resolve_region_impl(image: np.ndarray, region: TextRegion, recognizer,
     # ---- ГОРИЗОНТАЛЬ (не вертикаль, не near-square): только 0°, БЕЗ 180-арбитража ----
     if not axis_vertical and not near_square:
         crop = _axial_crop(image, region) if ang < cfg.axial_angle else oriented_crop(image, region)
-        text, conf = _score_crop(recognizer, crop)
+        text, conf = yield crop
         scores["LINE_0"] = round(_cand_score(text, conf), 4)
         # пробуем 180: при низкой conf (вдруг вверх ногами) ИЛИ для цифро-доминантных строк
         # (перевёрнутые цифры читаются уверенным мусором → lowconf-гейт их пропускал). Флип — только с маржой.
         if conf < cfg.lowconf_probe or _digit_dominant(text):
-            t180, c180 = _score_crop(recognizer, cv2.rotate(crop, cv2.ROTATE_180))
+            t180, c180 = yield cv2.rotate(crop, cv2.ROTATE_180)
             scores["LINE_180"] = round(_cand_score(t180, c180), 4)
             if scores["LINE_180"] >= scores["LINE_0"] + cfg.flip_margin:
                 region.layout_type = "horizontal"; region.orientation_deg = 180
@@ -151,9 +217,9 @@ def _resolve_region_impl(image: np.ndarray, region: TextRegion, recognizer,
 
     # ---- ВЕРТИКАЛЬ / NEAR-SQUARE: кандидаты 0/180/STACK, выбор с маржой к 0° ----
     line0 = oriented_crop(image, region)
-    t0, c0 = _score_crop(recognizer, line0)
+    t0, c0 = yield line0
     line180 = cv2.rotate(line0, cv2.ROTATE_180)
-    t180, c180 = _score_crop(recognizer, line180)
+    t180, c180 = yield line180
     cand_text = {"LINE_0": t0, "LINE_180": t180}
     cand_conf = {"LINE_0": c0, "LINE_180": c180}
     scores["LINE_0"] = round(_cand_score(t0, c0), 4)
@@ -162,7 +228,7 @@ def _resolve_region_impl(image: np.ndarray, region: TextRegion, recognizer,
     if aspect <= cfg.try_stack_max_aspect:
         us = unstack_vertical_text(_axial_crop(image, region))
         if us.ok:
-            ts, cs = _score_crop(recognizer, us.image)
+            ts, cs = yield us.image
             cand_text["STACK"] = ts; cand_conf["STACK"] = cs
             scores["STACK"] = round(_cand_score(ts, cs), 4)
 

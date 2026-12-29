@@ -1,7 +1,9 @@
 """OCR Pipeline: detect -> recognize"""
 
 import os
+from contextlib import closing
 import numpy as np
+from ._validation import aligned, recognized
 from typing import List, Dict, Union, Optional
 from pathlib import Path
 from PIL import Image, UnidentifiedImageError
@@ -9,6 +11,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import cv2
 
 from .registry import Registry
+from .settings import GPU, validate_gpu
+from ._lazy import lazy_attr
 
 
 UNWARP_MODEL = "Shivin11/occular-uvdoc"    # веса UVDoc на Hugging Face
@@ -72,9 +76,9 @@ class OCRPipeline:
     def __init__(self, detector_name: str = None, recognizer_name: str = None,
                  detector_kwargs: dict = None, recognizer_kwargs: dict = None,
                  deskew: bool = True, reading_order: bool = True, lm: bool = True,
-                 num_threads: int = None, gpu: bool = False, orientation: bool = False,
+                 num_threads: int = None, gpu: GPU = "auto", orientation: bool = False,
                  oriented_lines: bool = None, unwarp: Union[bool, str] = False,
-                 tables: bool = False):
+                 tables: bool = False, strict_gpu: bool = False):
         """
         Args:
             detector_name: имя детектора (по умолчанию 'dbnet-onnx')
@@ -89,7 +93,7 @@ class OCRPipeline:
             oriented_lines: УСТАРЕЛО. None (по умолч) = следовать deskew. Задавай True/False только
                 чтобы принудительно оторвать per-crop ориентацию от deskew (обратная совместимость).
             num_threads: потоков ONNX Runtime на страницу (None = min(доступные, 8))
-            gpu: исполнять на GPU/CUDA (ONNX Runtime; библиотеки CUDA — pip install "occular-ocr[gpu]"; иначе фолбэк на CPU)
+            gpu: "auto" проверяет CUDA, False задаёт CPU, True предупреждает при откате на CPU
             unwarp: нейросетевое расправление изгиба (UVDoc, ONNX) для фото и изогнутых страниц.
                 False (по умолч.) — выкл. True — расправлять, только если так строки читаются лучше
                 (Σ len·conf выше минимум в UNWARP_MARGIN раз; стоит второго прогона OCR, ~×2 время).
@@ -113,16 +117,28 @@ class OCRPipeline:
             detector_name=detector_name, recognizer_name=recognizer_name,
             detector_kwargs=dict(detector_kwargs or {}), recognizer_kwargs=dict(recognizer_kwargs or {}),
             deskew=deskew, reading_order=reading_order, lm=lm, num_threads=num_threads, gpu=gpu,
-            orientation=orientation, oriented_lines=oriented_lines, unwarp=unwarp, tables=tables)
-        detector_kwargs = detector_kwargs or {}
-        recognizer_kwargs = recognizer_kwargs or {}
-        self.gpu = bool(gpu)
+            orientation=orientation, oriented_lines=oriented_lines, unwarp=unwarp, tables=tables, strict_gpu=strict_gpu)
+        detector_kwargs = dict(detector_kwargs or {})
+        recognizer_kwargs = dict(recognizer_kwargs or {})
+        validate_gpu(gpu, strict_gpu)
+        self.requested_gpu = gpu
+        self.strict_gpu = strict_gpu
+        for kwargs in (detector_kwargs, recognizer_kwargs):
+            if "gpu" in kwargs:
+                validate_gpu(kwargs["gpu"], strict_gpu)
+                if kwargs["gpu"] == "auto":
+                    kwargs.pop("gpu")
+                elif gpu is False and kwargs["gpu"]:
+                    raise ValueError("gpu=False conflicts with a GPU model override")
+        cpu_only = None
         if recognizer_kwargs.get("arch") == "svtr_lcnet_wsp":
             from .recognizer_onnx import _validate_wsp_options
             _validate_wsp_options(
-                "svtr_lcnet_wsp", self.gpu or recognizer_kwargs.get("gpu", False),
+                "svtr_lcnet_wsp", gpu is True or strict_gpu or recognizer_kwargs.get("gpu", False),
                 recognizer_kwargs.get("languages"), recognizer_kwargs.get("family", "ru"),
                 recognizer_kwargs.get("onnx_file"), recognizer_kwargs.get("charset_file"))
+
+            cpu_only = "wsp_cpu_only"
 
         # Число потоков на страницу: по умолчанию min(доступные ядра, 8). Замер (EPYC, 64 ядра):
         # 4 потока — 2.35 с/стр, 8 — 1.64, 16 — 1.31, дальше не быстрее, а с 64 медленнее (1.53, 128 — 2.16)
@@ -133,16 +149,45 @@ class OCRPipeline:
         # резолвим дефолтное имя ДО проверки (иначе None не пройдёт "onnx" in ...)
         det_name = detector_name or Registry._default_detector
         rec_name = recognizer_name or Registry._default_recognizer
-        if "onnx" in det_name:
-            detector_kwargs.setdefault("num_threads", self.num_threads)
-            detector_kwargs.setdefault("gpu", self.gpu)
-        if "onnx" in rec_name or rec_name == "multilingual":
-            recognizer_kwargs.setdefault("num_threads", self.num_threads)
-            recognizer_kwargs.setdefault("gpu", self.gpu)
-            recognizer_kwargs.setdefault("lm", bool(lm))
+        from ._runtime import DeviceChoice
+        from .dbnet_detector_onnx import DBNetDetectorONNX
+        from .recognizer_onnx import CRNNRecognizerONNX
+        from .multilingual import MultilingualRecognizer
+        choice = DeviceChoice(gpu, strict_gpu, cpu_only=cpu_only)
 
-        self.detector = Registry.get_detector(detector_name, **detector_kwargs)
-        self.recognizer = Registry.get_recognizer(recognizer_name, **recognizer_kwargs)
+        def component(get, factory, name, kwargs):
+            builtin = factory in (DBNetDetectorONNX, CRNNRecognizerONNX, MultilingualRecognizer)
+            if "onnx" in name or name == "multilingual":
+                kwargs.setdefault("num_threads", self.num_threads)
+                if get == Registry.get_recognizer:
+                    kwargs.setdefault("lm", bool(lm))
+            if builtin:
+                # Validate CUDA on the first required model. All subsequent
+                # sessions, including lazy ones, must honor that decision.
+                def build(use_cuda):
+                    return get(name, **dict(kwargs, gpu=use_cuda, strict_gpu=use_cuda))
+
+                if kwargs.get("gpu") is False:
+                    return build(False)
+                if factory is MultilingualRecognizer:  # no session until first crop
+                    return build(choice.gpu)
+                return choice.first(build)
+            # Preserve the old plugin signature. In particular, factories
+            # without GPU options never receive an auto/strict keyword.
+            if "onnx" in name or name == "multilingual":
+                kwargs.setdefault("gpu", choice.gpu)
+            if strict_gpu:
+                kwargs["strict_gpu"] = True
+            return get(name, **kwargs)
+
+        self.detector = component(Registry.get_detector, Registry._detectors.get(det_name),
+                                  det_name, detector_kwargs)
+        self.recognizer = component(Registry.get_recognizer, Registry._recognizers.get(rec_name),
+                                    rec_name, recognizer_kwargs)
+        self.gpu = choice.gpu
+        self.fallback_reason = choice.reason
+        # A worker must not re-probe a CPU fallback or silently switch devices.
+        self._init_kwargs.update(gpu=self.gpu, strict_gpu=self.gpu)
         self.deskew = deskew   # геом. выпрямление строк: FHT-наклон страницы + per-crop поворот кропов
         # Ориентация страницы (0/90/180/270°) — ВЫКЛ по умолчанию, модель ленивая.
         self.orientation = bool(orientation)
@@ -161,14 +206,14 @@ class OCRPipeline:
         if self.reading_order:
             from .layout import LayoutDetector
             from .layout_order_model import BlockOrderModel
-            self._layout = LayoutDetector(num_threads=self.num_threads, gpu=self.gpu)
-            self._block_order = BlockOrderModel(num_threads=self.num_threads, gpu=self.gpu)
+            self._layout = LayoutDetector(num_threads=self.num_threads, gpu=self.gpu, strict_gpu=self.gpu)
+            self._block_order = BlockOrderModel(num_threads=self.num_threads, gpu=self.gpu, strict_gpu=self.gpu)
         # Таблицы: модели создаются сразу (как layout) — параллельные потоки PDF их делят
         self.tables = bool(tables)
         self._tables = None
         if self.tables:
             from .tables import TableRecognizer
-            self._tables = TableRecognizer(num_threads=self.num_threads, gpu=self.gpu)
+            self._tables = TableRecognizer(num_threads=self.num_threads, gpu=self.gpu, strict_gpu=self.gpu)
         # UVDoc unwarp: модель грузится лениво при первой странице
         self._unwarp_model, self._unwarp_always = _unwarp_mode(unwarp)
         self._unwarp = None
@@ -183,8 +228,14 @@ class OCRPipeline:
         Returns:
             Список словарей {"quad": [[x,y], ...], "text": str, "confidence": float}
         """
-        # Загрузка изображения
-        image = self._load_image(image_path)
+        return self._recognize_raster(self._load_image(image_path))
+
+    def _recognize_raster(self, image: np.ndarray) -> List[Dict]:
+        """Process RGB pixels once, including page corrections before detection.
+
+        Geometry belongs to the selected raster, also for tables. PDF /Rotate
+        metadata has already been applied by the renderer at this point.
+        """
 
         # Порядок эшелонов поворота: (1) FHT-deskew мелкого наклона -> (2) нейро 90-кратная
         # ориентация страницы -> (3) per-crop ориентация строк (внутри _ocr_page, последней).
@@ -197,7 +248,8 @@ class OCRPipeline:
         if self.orientation:
             if self._orient is None:
                 from .orientation import OrientationDetector
-                self._orient = OrientationDetector(num_threads=self.num_threads, gpu=self.gpu)
+                lazy_attr(self, "_orient", lambda: OrientationDetector(
+                    num_threads=self.num_threads, gpu=self.gpu, strict_gpu=self.gpu))
             image, _applied, _conf = self._orient.correct(image)
 
         # UVDoc unwarp (опц.): расправить изгиб перед OCR. С проверкой — берём оригинал ИЛИ дьюарп
@@ -209,11 +261,8 @@ class OCRPipeline:
                 return self._with_tables(image, self._ocr_page(image))
             # проверка: OCR оригинала vs дьюарпа
             res_orig = self._ocr_page(image)
-            try:
-                dew = self._unwarp.unwarp(image)
-                res_dew = self._ocr_page(dew)
-            except Exception:
-                return self._with_tables(image, res_orig)
+            dew = self._unwarp.unwarp(image)
+            res_dew = self._ocr_page(dew)
             if self._use_dewarp(res_orig, res_dew):
                 return self._with_tables(dew, res_dew)
             return self._with_tables(image, res_orig)
@@ -260,6 +309,9 @@ class OCRPipeline:
             boxes.append([q[:, 0].min(), q[:, 1].min(), q[:, 0].max(), q[:, 1].max()])
         order, line_region, stats = self._block_order.order_lines(boxes, layout.regions,
                                                                   layout.width, layout.height)
+        aligned("layout assignments", line_region, len(results))
+        if sorted(order) != list(range(len(results))):
+            raise ValueError("Expected a permutation of all lines")
         for r, ri in zip(results, line_region):
             r["layout_region"] = int(ri) if ri >= 0 else None
             r["layout_label"] = layout.regions[ri].label if ri >= 0 else None
@@ -272,7 +324,9 @@ class OCRPipeline:
         """Ленивая инициализация UVDocUnwarper при первом использовании."""
         if self._unwarp is None:
             from .unwarp_uvdoc import UVDocUnwarper
-            self._unwarp = UVDocUnwarper(model_id=self._unwarp_model, gpu=self.gpu)
+            lazy_attr(self, "_unwarp", lambda: UVDocUnwarper(
+                model_id=self._unwarp_model, num_threads=self.num_threads,
+                gpu=self.gpu, strict_gpu=self.gpu))
 
     @staticmethod
     def _readability(results: List[Dict]) -> float:
@@ -286,6 +340,7 @@ class OCRPipeline:
             return self._ocr_whole_oriented(image)
         quads = self.detector.detect(image)
         texts_and_confidences = self.recognizer.recognize(image, quads)
+        recognized(texts_and_confidences, len(quads))
         results = [
             {"quad": quad.tolist(), "text": text, "confidence": float(conf)}
             for quad, (text, conf) in zip(quads, texts_and_confidences)
@@ -294,15 +349,26 @@ class OCRPipeline:
         return results
 
     def _ocr_whole_oriented(self, image: np.ndarray) -> List[Dict]:
-        """OCR с ориентацией-по-умолчанию: детекция сохраняет угол региона, затем рекогнайзер-арбитраж
-        (deskew длинной оси + выбор 0/180/vertical-stack по CTC-уверенности). Ловит наклонённые/±90/
-        вертикальные строки, которые осевой crop терял. Цена: арбитраж — по 1-3 прогона рекогнайзера
-        на регион (не батч), fast-path для уверенной горизонтали = 1 прогон."""
-        from .orientation_resolve import resolve_region
+        """Score equal-width GPU crops together without changing orientation rules."""
+        from .orientation_resolve import resolve_region, resolve_regions
+        from .multilingual import MultilingualRecognizer, RU_MODEL_LANGS
+        from .recognizer_onnx import CRNNRecognizerONNX
+        from ._runtime import session_on_gpu
+
         regions = self.detector.detect_regions(image)
+        rec = self.recognizer
+        # The built-in router delegates exactly these languages to its RU model.
+        # Do not bypass language identification, custom adapters or subclasses.
+        if (self.gpu and regions and type(rec) is MultilingualRecognizer and rec.languages
+                and set(rec.languages) <= RU_MODEL_LANGS):
+            rec = rec._router._ru
+        if (self.gpu and type(rec) is CRNNRecognizerONNX and rec.arch == "svtr_lcnet"
+                and rec.family == "ru" and session_on_gpu(rec.session)):
+            resolved = aligned("orientations", resolve_regions(image, regions, rec), len(regions))
+        else:
+            resolved = (resolve_region(image, reg, rec) for reg in regions)
         results = []
-        for reg in regions:
-            res = resolve_region(image, reg, self.recognizer)
+        for reg, res in zip(regions, resolved):
             q = reg.oriented_quad if getattr(reg, "oriented_quad", None) is not None else reg.axis_aligned_quad()
             results.append({
                 "quad": np.asarray(q, dtype=float).tolist(),
@@ -351,7 +417,7 @@ class OCRPipeline:
             dpi: разрешение рендеринга для OCR (по умолчанию 300)
             force_ocr: принудительно использовать OCR даже если есть текстовый слой
             workers: сколько страниц распознавать параллельно (отдельными процессами, см. occular.parallel)
-                     None = авто: по ядрам и свободной памяти (≈1.1 ГБ на процесс), не больше 16
+                     None = CUDA: один владелец моделей, CPU: по ядрам и памяти (до 16)
                      1 = последовательно в этом процессе
                      N = N процессов (на больших машинах — до числа ядер). Процессы нужны, чтобы
                          не упираться в GIL; без `if __name__ == "__main__":` в главном скрипте
@@ -373,39 +439,41 @@ class OCRPipeline:
         if not pdf_path.exists():
             raise FileNotFoundError(f"PDF file not found: {pdf_path}")
 
-        doc = fitz.open(str(pdf_path))
-        num_pages = len(doc)
+        # Reuse the caller-owned document in the sequential path. Reopening
+        # per page defeats MuPDF's reuse of resources shared across pages.
+        with closing(fitz.open(str(pdf_path))) as doc:
+            num_pages = len(doc)
 
-        # 1) классификация в главном процессе (дёшево, без рендера): страницы с текстовым слоем читаются
-        #    сразу, остальные — в OCR. PyMuPDF не thread-safe при общем Document: OCR-страницы каждый
-        #    воркер открывает и рендерит сам, ПО ОДНОЙ (иначе все пиксмапы @300 DPI разом в RAM → OOM).
-        all_results = [None] * num_pages
-        ocr_pages = []
-        for page_num in range(num_pages):
-            if not force_ocr:
-                text_result = self._extract_text_from_page(doc[page_num], page_num)
-                if text_result:
-                    all_results[page_num] = self._tables_for_text_page(doc[page_num], text_result, dpi)
-                    continue
-            ocr_pages.append(page_num)
-        doc.close()
-        if not ocr_pages:
-            return all_results
+            # 1) классификация в главном процессе (дёшево, без рендера): страницы с текстовым слоем читаются
+            #    сразу, остальные — в OCR. PyMuPDF не thread-safe при общем Document: OCR-страницы каждый
+            #    воркер открывает и рендерит сам, ПО ОДНОЙ (иначе все пиксмапы @300 DPI разом в RAM → OOM).
+            all_results = [None] * num_pages
+            ocr_pages = []
+            for page_num in range(num_pages):
+                if not force_ocr:
+                    text_result = self._extract_text_from_page(doc[page_num], page_num)
+                    if text_result:
+                        all_results[page_num] = self._tables_for_text_page(doc[page_num], text_result, dpi)
+                        continue
+                ocr_pages.append(page_num)
+            if not ocr_pages:
+                return all_results
 
-        from .parallel import (auto_workers, can_use_processes, processes_safe, run_tasks,
-                               threads_per_worker, THREAD_WORKERS_MAX)
-        num_workers = auto_workers(len(ocr_pages)) if workers is None else max(1, min(workers, len(ocr_pages)))
+            from .parallel import (select_workers, can_use_processes, processes_safe, run_tasks,
+                                   threads_per_worker, THREAD_WORKERS_MAX)
+            num_workers = select_workers(self, len(ocr_pages), workers)
+            if num_workers == 1:
+                for page_num in ocr_pages:
+                    all_results[page_num] = self._render_and_ocr_page(doc, page_num, dpi)
+                return all_results
+
         pdf_str = str(pdf_path)
 
-        # 2) OCR: один воркер — здесь же; иначе процессы (не упираются в GIL), а если их нельзя
-        #    (см. occular.parallel.processes_safe/can_use_processes) — потоки, не больше
-        #    THREAD_WORKERS_MAX: дальше потоки под GIL только мешают друг другу
-        if num_workers == 1:
-            for page_num in ocr_pages:
-                all_results[page_num] = self._render_and_ocr_page(pdf_str, page_num, dpi)
-        elif can_use_processes(self) and processes_safe():
+        # Parallel workers always open independent documents.
+        if can_use_processes(self) and processes_safe():
             tpw = threads_per_worker(num_workers, self.num_threads)
             done = run_tasks(self, [("pdf", pdf_str, p, dpi, True) for p in ocr_pages], num_workers, tpw)
+            aligned("PDF pages", done, len(ocr_pages))
             for page_num, res in zip(ocr_pages, done):
                 if isinstance(res, Exception):
                     raise res
@@ -420,21 +488,20 @@ class OCRPipeline:
                     all_results[futures[future]] = future.result()
         return all_results
 
-    def _render_and_ocr_page(self, pdf_path: str, page_num: int, dpi: int) -> Dict:
-        """Открыть свой хендл документа, отрендерить ОДНУ страницу и распознать (для параллельного пути).
-        Свой fitz.Document на задачу = потокобезопасно; в RAM живёт максимум num_workers пиксмапов."""
-        fitz = pymupdf()
-        doc = fitz.open(pdf_path)
-        try:
-            page = doc[page_num]
-            zoom = dpi / 72
-            mat = fitz.Matrix(zoom, zoom)
-            pix = page.get_pixmap(matrix=mat)
-            image = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
-            image = image[:, :, :3].copy() if pix.n == 4 else image.copy()
-        finally:
-            doc.close()
+    def _render_and_ocr_page(self, source, page_num: int, dpi: int) -> Dict:
+        """Borrow a sequential document or open a path local to a worker."""
+        if not isinstance(source, (str, os.PathLike)):
+            return self._process_pdf_page(source, page_num, dpi, force_ocr=True)
+        with closing(pymupdf().open(source)) as doc:
+            image = self._render_page(doc[page_num], dpi)
         return self._ocr_image(image, page_num)
+
+    @staticmethod
+    def _render_page(page, dpi: int) -> np.ndarray:
+        zoom = dpi / 72
+        pix = page.get_pixmap(matrix=pymupdf().Matrix(zoom, zoom))
+        image = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+        return image[:, :, :3].copy() if pix.n == 4 else image.copy()
 
     def _extract_text_from_page(self, page, page_num: int) -> Optional[Dict]:
         """Извлечь текст из векторной страницы PDF"""
@@ -463,8 +530,7 @@ class OCRPipeline:
                         })
 
         if text_results:
-            # Сортируем по Y (сверху вниз)
-            text_results.sort(key=lambda r: r["quad"][0][1])
+            # Preserve extraction order, even for columns at overlapping heights.
             return {
                 "page": page_num + 1,
                 "method": "text",
@@ -473,21 +539,11 @@ class OCRPipeline:
         return None
 
     def _ocr_image(self, image: np.ndarray, page_num: int) -> Dict:
-        """OCR для одного изображения страницы (deskew -> порядок чтения/обычный)."""
-        if self.deskew:
-            from .deskew import deskew_image
-            image, _ = deskew_image(image)
-        if self.reading_order:
-            page_results = self._ocr_layout_order(image)
-        else:
-            page_results = self._ocr_whole(image)
-        out = {
-            "page": page_num + 1,
-            "method": "ocr",
-            "results": page_results
-        }
+        """Wrap image results without reapplying transforms or table detection."""
+        rows = self._recognize_raster(image)
+        out = {"page": page_num + 1, "method": "ocr", "results": list(rows)}
         if self.tables:
-            out["results"], out["tables"] = self._find_tables(image, page_results)
+            out["tables"] = rows.tables
         return out
 
     def _tables_for_text_page(self, page, result: Dict, dpi: int) -> Dict:
@@ -513,15 +569,5 @@ class OCRPipeline:
             if result:
                 return self._tables_for_text_page(page, result, dpi)
 
-        # OCR
-        zoom = dpi / 72
-        fitz = pymupdf()
-        mat = fitz.Matrix(zoom, zoom)
-        pix = page.get_pixmap(matrix=mat)
-
-        # np.frombuffer разделяет память с pix.samples; .copy() — чтобы image владел данными,
-        # иначе после GC pix буфер может освободиться под живым image.
-        image = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
-        image = image[:, :, :3].copy() if pix.n == 4 else image.copy()
-
+        image = self._render_page(page, dpi)
         return self._ocr_image(image, page_num)

@@ -62,6 +62,8 @@ def ensure_weight(rel_path: str) -> str:
     if rel_path == WSP_RECOGNIZER_FILE:
         try:
             path = hf_hub_download(WEIGHTS_HF_REPO, rel_path, revision=WEIGHTS_REVISION)
+        except MemoryError:
+            raise
         except Exception as exc:
             raise RuntimeError(
                 "Experimental svtr_lcnet_wsp weights are unavailable. Download "
@@ -76,7 +78,11 @@ def ensure_weight(rel_path: str) -> str:
 def locate_weight(rel_path: str, repo: str = None) -> "Path | None":
     """Где файл уже лежит, без сети: weights/, затем кэш HF (для LM — ещё OCCULAR_LM_DIR). None — не скачан."""
     repo = repo or WEIGHTS_HF_REPO
-    if repo == WEIGHTS_HF_REPO and (WEIGHTS_DIR / rel_path).exists():
+    if repo == WEIGHTS_HF_REPO and rel_path.startswith("handwritten/"):
+        if _os.environ.get("OCCULAR_HANDWRITTEN_DIR"):
+            path = Path(_os.environ["OCCULAR_HANDWRITTEN_DIR"]).expanduser() / Path(rel_path).name
+            return path if path.is_file() else None
+    elif repo == WEIGHTS_HF_REPO and (WEIGHTS_DIR / rel_path).exists():
         return WEIGHTS_DIR / rel_path
     if repo == LM_HF_REPO and _os.environ.get("OCCULAR_LM_DIR"):
         p = Path(_os.environ["OCCULAR_LM_DIR"]) / rel_path
@@ -105,8 +111,8 @@ def ensure_cyr_lm(lang: str) -> tuple:
         raise RuntimeError(
             f"The Cyrillic LM for '{lang}' needs huggingface_hub (pip install huggingface_hub), "
             f"or set OCCULAR_CYR_LM_DIR to a folder with per-language subfolders.")
-    npz = hf_hub_download(CYR_LM_HF_REPO, f"{lang}/{NPZ_NAME}", revision=WEIGHTS_REVISION)
-    uni = hf_hub_download(CYR_LM_HF_REPO, f"{lang}/{UNI_NAME}", revision=WEIGHTS_REVISION)
+    npz = hf_hub_download(CYR_LM_HF_REPO, f"{lang}/{NPZ_NAME}", revision=None)
+    uni = hf_hub_download(CYR_LM_HF_REPO, f"{lang}/{UNI_NAME}", revision=None)
     return npz, uni
 
 
@@ -117,10 +123,10 @@ def load_cyr_decode_config() -> dict:
     p = Path(__file__).parent / "cyr_decode_config.json"
     if not p.exists():
         return {}
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
+    config = json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(config, dict) or not all(isinstance(v, dict) for v in config.values()):
+        raise ValueError("Invalid Cyrillic decoder configuration")
+    return config
 
 # Языковая модель для beam-CTC (декод по умолчанию). Качается с HF в кэш при первом запуске
 # (или берётся из папки OCCULAR_LM_DIR с файлами compact_lm.npz + unigrams.txt).
@@ -201,6 +207,18 @@ MODELS = {
         "files": ["table_struct_v4_main_fp32.onnx", "table_struct_v4_merge_fp32.onnx"],
         "desc": "Row/column grid + merged cells (colspan/rowspan), two ONNX FP32 graphs (tall tables are "
                 "read in strips) — for tables=True and TableRecognizer; local in weights/ or from Hugging Face",
+        "required": False,
+    },
+    "MC2 line recognition (Experimental)": {
+        "files": ["handwritten/mc2-r864-e40-onnx-v1/" + name for name in (
+            "alphabet.json", "config.json", "generation_config.json",
+            "preprocessor_config.json", "encoder.onnx", "step.onnx")],
+        "desc": "ONNX line reader for handwritten=True and prepared lines",
+        "required": False,
+    },
+    "Handwritten line detector (Experimental)": {
+        "files": ["handwritten/mc2-r864-e40-onnx-v1/detector.onnx"],
+        "desc": "DATA 2 Mask R-CNN, only for handwritten pages",
         "required": False,
     },
     "Beam-CTC language model (on by default)": {

@@ -17,6 +17,7 @@ from typing import Tuple
 
 import cv2
 import numpy as np
+from ._validation import tensor
 from PIL import Image
 
 SIZE = 320                      # вход модели (квадрат после letterbox)
@@ -31,12 +32,12 @@ _IDX = (np.arange(4).reshape(4, 1) + np.arange(4).reshape(1, 4)) % 4
 class OrientationDetector:
     """OriNet (ONNX): класс поворота + уверенность. Модель ~4.8 МБ, ~28 мс на 8 потоках."""
 
-    def __init__(self, num_threads: int = 4, min_confidence: float = MIN_CONFIDENCE, gpu: bool = False):
+    def __init__(self, num_threads: int = 4, min_confidence: float = MIN_CONFIDENCE, gpu: bool = False, strict_gpu: bool = False):
         from .model_files import ensure_weight
-        from ._runtime import make_session, session_on_gpu
+        from ._runtime import shared_session, session_on_gpu
 
         self.min_confidence = float(min_confidence)
-        self.session = make_session(ensure_weight("orientation_orinet_fp32.onnx"), num_threads, gpu)
+        self.session = shared_session(ensure_weight("orientation_orinet_fp32.onnx"), num_threads, gpu, strict_gpu)
         self.input_name = self.session.get_inputs()[0].name
         self._lock = threading.Lock()
         print(f"Loaded orientation model ({'GPU/CUDA' if session_on_gpu(self.session) else 'CPU'}, "
@@ -76,6 +77,7 @@ class OrientationDetector:
         batch = np.stack([self._prep(self._rotate(image, k)) for k in range(4)])
         with self._lock:                      # один сеанс ORT на несколько PDF-воркеров
             logits = self.session.run(None, {self.input_name: batch})[0]
+        tensor("orientation", logits, (4, 4))
         e = np.exp(logits - logits.max(axis=1, keepdims=True))
         probs = e / e.sum(axis=1, keepdims=True)
         agg = np.take_along_axis(probs, _IDX, axis=1).mean(axis=0)   # сдвиг ответа k-го поворота на -k

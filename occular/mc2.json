@@ -1,0 +1,159 @@
+{
+  "id": "mc2-r864-e40-onnx-v1",
+  "files": {
+    "alphabet.json": {
+      "bytes": 1088,
+      "sha256": "907bdf4f49443da6daac2e4e3dc343a0590c61f6c668d87308c62acc4f9ae8fc"
+    },
+    "config.json": {
+      "bytes": 1583,
+      "sha256": "3949a77955e03f660fc6c970ad4a1cdce3c3787451e33d11ba24e706984f97c7"
+    },
+    "detector.onnx": {
+      "bytes": 183735206,
+      "sha256": "8758ef07a3e73c8589da875685d3a11ea5c6ef447f4d6855dbfcae781f28020b",
+      "ir": 8,
+      "opset": 17,
+      "inputs": {
+        "page": [
+          1,
+          [
+            3,
+            "height",
+            "width"
+          ]
+        ]
+      },
+      "outputs": {
+        "boxes": [
+          1,
+          [
+            "count",
+            4
+          ]
+        ],
+        "scores": [
+          1,
+          [
+            "count"
+          ]
+        ],
+        "masks": [
+          1,
+          [
+            "count",
+            1,
+            "Slicemasks_dim_2",
+            "Slicemasks_dim_3"
+          ]
+        ]
+      }
+    },
+    "encoder.onnx": {
+      "bytes": 420949244,
+      "sha256": "fca9e3616df5cb5eefef91df22b4096130c4e6f7ea9e92cc52b9a1d6430e2eef",
+      "ir": 8,
+      "opset": 17,
+      "inputs": {
+        "pixels": [
+          1,
+          [
+            "batch",
+            3,
+            256,
+            864
+          ]
+        ]
+      },
+      "outputs": {
+        "hidden": [
+          1,
+          [
+            "batch",
+            "LayerNormalizationhidden_dim_1",
+            "LayerNormalizationhidden_dim_2"
+          ]
+        ],
+        "cross": [
+          1,
+          [
+            24,
+            "batch",
+            "Concatcross_dim_2",
+            "Concatcross_dim_3",
+            "Concatcross_dim_4"
+          ]
+        ]
+      }
+    },
+    "generation_config.json": {
+      "bytes": 210,
+      "sha256": "fdd5a8f44cb24005b7e384a6c3cc7d559f566e59dc13f54d1071178e43b33253"
+    },
+    "preprocessor_config.json": {
+      "bytes": 351,
+      "sha256": "7d50a40f5f8acd07f83d5939dd101eb2125ca2fc5891c633c6c8315667bc31ae"
+    },
+    "step.onnx": {
+      "bytes": 711028844,
+      "sha256": "dcd098acfa1b42a37214fcaaa059a109ca7f2e960e6bd4503ec9922a4a31c65b",
+      "ir": 8,
+      "opset": 17,
+      "inputs": {
+        "token": [
+          7,
+          [
+            "batch",
+            1
+          ]
+        ],
+        "position": [
+          7,
+          [
+            "batch",
+            1
+          ]
+        ],
+        "past": [
+          1,
+          [
+            24,
+            "batch",
+            16,
+            "past_length",
+            64
+          ]
+        ],
+        "cross": [
+          1,
+          [
+            24,
+            "batch",
+            16,
+            865,
+            64
+          ]
+        ]
+      },
+      "outputs": {
+        "logits": [
+          1,
+          [
+            "batch",
+            149
+          ]
+        ],
+        "present": [
+          1,
+          [
+            24,
+            "batch",
+            16,
+            "present_length",
+            64
+          ]
+        ]
+      }
+    }
+  }
+}

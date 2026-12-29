@@ -13,6 +13,8 @@
 from dataclasses import dataclass, field, asdict
 from typing import List, Tuple, Union
 import numpy as np
+from .settings import GPU
+from ._validation import detections
 
 LAYOUT_WEIGHT = "layout_dfine_s144k_fp32.onnx"
 _RES = 960                       # вход модели: растяжение страницы до 960×960 (как при обучении)
@@ -72,24 +74,22 @@ class LayoutDetector:
     """D-FINE-S layout-детектор (ONNX Runtime). Потокобезопасен для detect() из нескольких потоков."""
 
     def __init__(self, score_threshold: float = DEFAULT_SCORE_THRESHOLD, num_threads: int = 4,
-                 gpu: bool = False, model_path: str = None):
-        import onnxruntime as ort
+                 gpu: GPU = "auto", model_path: str = None, strict_gpu: bool = False):
+        from ._runtime import initial_session, make_session, layout_session
+        factory = layout_session if model_path is None else make_session
         from .model_files import ensure_weight
-        from ._runtime import resolve_providers
         self.score_threshold = float(score_threshold)
         if model_path is None:
             try:
                 model_path = ensure_weight(LAYOUT_WEIGHT)
+            except MemoryError:
+                raise
             except Exception as e:
                 raise RuntimeError(
                     f"Could not get the layout model weights '{LAYOUT_WEIGHT}' ({type(e).__name__}: {e}).\n"
                     "Put the file in occular/weights/ or pass LayoutDetector(model_path=...)."
                 ) from e
-        path = model_path
-        so = ort.SessionOptions()
-        so.intra_op_num_threads = max(1, int(num_threads))
-        so.inter_op_num_threads = 1
-        self.session = ort.InferenceSession(str(path), so, providers=resolve_providers(gpu))
+        self.session = initial_session(factory, model_path, num_threads, gpu, strict_gpu)
 
     def detect(self, image: Union[str, np.ndarray, "PIL.Image.Image"],
                score_threshold: float = None) -> LayoutResult:
@@ -105,6 +105,7 @@ class LayoutDetector:
         x = x.transpose(2, 0, 1)[None]
         labels, boxes, scores = self.session.run(
             None, {"images": x, "orig_target_sizes": np.array([[W, H]], np.int64)})
+        detections(labels, boxes, scores)
         regions = []
         for lab, box, sc in zip(labels[0], boxes[0], scores[0]):
             if sc < thr or int(lab) not in LAYOUT_LABELS:

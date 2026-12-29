@@ -1,0 +1,250 @@
+{
+  "schema": 1,
+  "revisions": {
+    "Shivin11/occular-ocr": "4848df59dd8f10bee7360366e8f2f067678bcda8",
+    "Shivin11/occular-uvdoc": "72ff2b0eea345633961471cb47af66127f5e1669",
+    "Shivin11/occular-lm-ru": "d6f666e1180c190c8ef79ac340036d5445ee0360",
+    "Shivin11/occular-lm-cyr": "2a858a88f4e03c94d061c27fe0345397d0729a1d"
+  },
+  "config_sha256": "26a95e2137000c06a0d860c3af8eec57fdc56b09ff631eb0bacadccf66add5d5",
+  "files": [
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "detector_dbnet_fp32.onnx",
+      "sha256": "6bfe1e44549a7949df580068124ae2d99897f5cb7839bd6fdff6d1b50d5c9c48",
+      "size": 100924603,
+      "core": true
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "langid_models.pkl",
+      "sha256": "b17f696f7abf112fd390b723e9bd8c74f0a1659fc182ffcb74f0272fcef603f9",
+      "size": 14669606,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "layout_dfine_s144k_fp32.onnx",
+      "sha256": "1506a0df5b9c5572b44c72b100f914d3b669ba06e9e777ae9d97e7dc00b65c9b",
+      "size": 42362691,
+      "core": true
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "layout_order_blocks_fp32.onnx",
+      "sha256": "ffb2ab7ce1dbba4daaab692e3bee4a99d6e1ed5b20e2b436e55ab000af7057cd",
+      "size": 13494823,
+      "core": true
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "orientation_orinet_fp32.onnx",
+      "sha256": "a11876926688aaccccd3010174b14f20f2ffc4b153c0940c7059dd1633f1e7da",
+      "size": 4827115,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "recognizer_charset.txt",
+      "sha256": "b4943823e5f46eb162fb1bce8ba341da89729cb62ed0617ee1c1f27ea0497303",
+      "size": 472,
+      "core": true
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "recognizer_charset_cyr12.txt",
+      "sha256": "de662f354ca2c99a2fd58e6d6680be1cf98d833263cdc81505d550c644f305d9",
+      "size": 1845,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "recognizer_svtr_cyr12_fp32.onnx",
+      "sha256": "4a4750f19d9f61fe50af4d834a6f8e0e8e6cf1bd2979398f7c8738700a46ec7d",
+      "size": 17214558,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "recognizer_svtr_fp32.onnx",
+      "sha256": "61ff6bfcf1c3ac2991b5f0efb42dacbd7edf3ae6084165922fb40040f58b6ea5",
+      "size": 16887230,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "recognizer_svtr_lcnet_cyr12_fp32.onnx",
+      "sha256": "a41a286c150fa1cc65fe11c60b113988edfb9b2cebc7a1e4e707481e84f0e4b8",
+      "size": 31038199,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "recognizer_svtr_lcnet_fp32.onnx",
+      "sha256": "3de3ad346181af4e4446e6c365d5d9a8bfb187ad803d6f419dd61ad3509a65f2",
+      "size": 30493783,
+      "core": true
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "recognizer_svtr_lcnet_wsp_fp32.onnx",
+      "sha256": "24c5db4e64ad0a9bb8859b501670eff68969264ff0bee8af7130e3eb50f565f6",
+      "size": 30493783,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "table_detect_dfine_v4_fp32.onnx",
+      "sha256": "83c9596f1f2b299e114347f18aef334c4e049af9979321fb074324984ae6c3c7",
+      "size": 41605733,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "table_struct_v4_main_fp32.onnx",
+      "sha256": "0d07e745ca30716d7491f9c509cf2172a792217eb9fce866de45c5b7c9a450a8",
+      "size": 19401045,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-ocr",
+      "path": "table_struct_v4_merge_fp32.onnx",
+      "sha256": "0aaa7f14968ae461401a3b2527a4f47cbd6b47b4c4494a6b8cd3b12302a67f39",
+      "size": 1986585,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-uvdoc",
+      "path": "model.onnx",
+      "sha256": "9311fbc673649db0a302d29aa1db5912374c6d639a091487e7191804d98f43c5",
+      "size": 31608943,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-ru",
+      "path": "compact_lm.npz",
+      "sha256": "b2f60561802930b7bf5a1926253a4e3279e7507f701d8612bc631b6070e49e9d",
+      "size": 268099510,
+      "core": true
+    },
+    {
+      "repo": "Shivin11/occular-lm-ru",
+      "path": "unigrams.txt",
+      "sha256": "290deae673303ca03b067153a4d9d04c52d316bb6487931744c6656e11c08109",
+      "size": 25548976,
+      "core": true
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "ba/compact_lm.npz",
+      "sha256": "1602a36fe2447c4d948daace53dbd89449fc34f7c2fc323b181cf307d276fd8a",
+      "size": 4994070,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "ba/unigrams.txt",
+      "sha256": "e9428e011e6737d99054592b64c0e1dccd86d662e8f659803302db1b4295f8c9",
+      "size": 883131,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "bg/compact_lm.npz",
+      "sha256": "ae0e137023e21dddbbc8b7c333a013d131947fa2415f362a2cec6151607ea3cf",
+      "size": 1647942,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "bg/unigrams.txt",
+      "sha256": "26a228b7cbbffdfd7e88af9a3b978f207ff226281228a0e564ebb96e2aef379e",
+      "size": 361894,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "kk/compact_lm.npz",
+      "sha256": "fca2aa76e04e917094d0ffd87b2bc33438c084e652c5d1b54df2365eff1e7daa",
+      "size": 996758,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "kk/unigrams.txt",
+      "sha256": "9b228c95d4a02d23b361efcd4497a58396c2a1bafc05b2d1d2ffc18c02d7ae0d",
+      "size": 188320,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "ky/compact_lm.npz",
+      "sha256": "479bf2a877c7f7cb69c3d6404947715034f47715f31b3fd2e1b006d03d79f333",
+      "size": 5674214,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "ky/unigrams.txt",
+      "sha256": "fe85ae89fd76d3564d3efb677a117b6c0874c34f6e40fd94faa13d76732a9d19",
+      "size": 775683,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "mk/compact_lm.npz",
+      "sha256": "0d8179b2253bb8478e3dfb75c32182bcb8d49ef4866d82ce38c9118c99e0124e",
+      "size": 231350,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "mk/unigrams.txt",
+      "sha256": "8d13ab770fcb0d48642870a7a88325c168a55c112caa55887886903466d82f3a",
+      "size": 48535,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "sr/compact_lm.npz",
+      "sha256": "fb937668add4795d17834a0471ee7ff5598482f42cd2387f9a2ebe3a1ce8f892",
+      "size": 1046102,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "sr/unigrams.txt",
+      "sha256": "17c692c0182f7da98a94347d6cb6abbefc71dd7eb0a19458049b932baafc9edc",
+      "size": 237729,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "tg/compact_lm.npz",
+      "sha256": "0bf9e00d6c2e22baf0f851ba696a6dac6be9d635594050ea123b9d24e9b113ad",
+      "size": 1343158,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "tg/unigrams.txt",
+      "sha256": "79e2c46e1ff54ce351967e5e768db873841f69cc300b19d2a1232d0907c77f5e",
+      "size": 266047,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "uk/compact_lm.npz",
+      "sha256": "43ae39bf0ba5a1f01eda861df9473c2244e82456144985423e1c9955b5cb4d17",
+      "size": 1278998,
+      "core": false
+    },
+    {
+      "repo": "Shivin11/occular-lm-cyr",
+      "path": "uk/unigrams.txt",
+      "sha256": "a76f121faa08cda879db1d8e986eac9e005a90c5abef06bceedf80d86923ef4e",
+      "size": 259489,
+      "core": false
+    }
+  ]
+}

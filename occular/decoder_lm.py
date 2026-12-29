@@ -1,8 +1,8 @@
-"""Beam-CTC + языковая модель — БЕЗ единой C-зависимости (чистый Python).
+"""Beam-CTC + языковая модель — нативный Rust или резервная реализация Python.
 
 Зачем: greedy-argmax теряет качество. beam + n-gram LM (обучена на 5М строк русского текста)
-+ словарь униграмм даёт заметно меньше ошибок БЕЗ дообучения рекогнайзера. Всё на чистом Python,
-ставится одним pip (backend LM — см. _pylm.py).
++ словарь униграмм даёт заметно меньше ошибок БЕЗ дообучения рекогнайзера.
+Универсальный wheel использует _pylm.py, платформенный включает расширение.
 
 Файлы LM (compact-формат):
   • compact_lm.npz  — n-граммы (uint64-хеши + logprob/backoff), ~270 МБ, грузится за секунды
@@ -19,7 +19,11 @@ import os
 import warnings
 import numpy as np
 from pathlib import Path
+from zipfile import ZIP_STORED, ZipFile
 
+from ._decoder_backend import (
+    DecoderInferenceError, DecoderLoadError, native_module, validate_decoder,
+)
 from .model_files import LM_HF_REPO
 from .code_lock import lock_codes as _lock_codes, greedy_ctc as _greedy_ctc
 
@@ -54,63 +58,90 @@ def _resolve_lm_files() -> tuple:
     return npz, uni
 
 
-def _build_native(labels, npz_path, uni_path, alpha, beta, beam_width):
-    """Собрать нативный декодер (occular_decode, Rust), если он установлен.
-
-    Пакет опционален: колёса собираются заранее под каждую платформу, компилятор пользователю
-    не нужен. Если колеса под платформу нет — возвращаем None и работаем на чистом Python,
-    результат совпадает построчно. Отключить принудительно: OCCULAR_NATIVE_DECODER=0.
-    """
-    if os.environ.get("OCCULAR_NATIVE_DECODER", "1") == "0":
+def _build_native(module, labels, npz_path, uni_path, alpha, beta, beam_width):
+    if module is None:
         return None
-    try:
-        import occular_decode
-    except ImportError:
-        return None
-
-    # Быстрый путь: файлы отображаются в память на стороне Rust, ничего не копируется.
-    try:
-        return occular_decode.Decoder.from_npz(
-            labels, str(npz_path), str(uni_path),
-            alpha=alpha, beta=beta, beam_width=int(beam_width),
+    # Check the archive itself, independent of the extension's error message language.
+    with ZipFile(npz_path) as archive:
+        compressed = any(info.compress_type != ZIP_STORED for info in archive.infolist())
+    if compressed:
+        warnings.warn("occular: loading compressed LM arrays with numpy")
+    else:
+        try:
+            return module.Decoder.from_npz(
+                labels, str(npz_path), str(uni_path), alpha=alpha, beta=beta, beam_width=beam_width,
+            )
+        except ValueError as exc:
+            if not str(exc).startswith("mmap "):
+                raise
+            warnings.warn(f"occular: memory-mapping the LM failed ({exc}); loading it with numpy")
+    with np.load(npz_path) as d:
+        return module.Decoder(
+            labels, *([d[f"{key}{o}"] for o in range(1, 5)] for key in ("k", "lp", "bo")),
+            str(uni_path), alpha=alpha, beta=beta, beam_width=beam_width,
         )
-    except Exception as e:
-        # npz со сжатием, необычный формат, ФС без mmap — грузим как раньше, через numpy.
-        warnings.warn(f"occular: memory-mapping the LM failed ({e}); loading it with numpy")
 
-    d = np.load(npz_path)
-    orders = (1, 2, 3, 4)
-    return occular_decode.Decoder(
-        labels,
-        [d[f"k{o}"] for o in orders],
-        [d[f"lp{o}"] for o in orders],
-        [d[f"bo{o}"] for o in orders],
-        str(uni_path),
-        alpha=alpha, beta=beta, beam_width=int(beam_width),
-    )
+
+def _check_beam(text, score):
+    if not isinstance(text, str) or not np.isfinite(score):
+        raise DecoderInferenceError("Invalid beam text or score")
+
+
+def _native_call(fn, value):
+    try:
+        result = fn(value)
+        if isinstance(value, list):
+            if len(result) != len(value):
+                raise ValueError(f"expected {len(value)} decoded lines, got {len(result)}")
+            for text, score, greedy in result:
+                if not isinstance(greedy, str):
+                    raise ValueError("invalid greedy text")
+                _check_beam(text, score)
+        else:
+            text, score = result
+            _check_beam(text, score)
+        return result
+    except MemoryError:
+        raise
+    except Exception as exc:
+        raise DecoderInferenceError(f"Rust decoding failed: {exc}") from exc
 
 
 class LMDecoder:
-    """Beam-CTC + n-gram LM. Считает нативный декодер (occular_decode), если он установлен;
-    иначе — чистый Python. Результат совпадает построчно. Один инстанс на процесс."""
+    """Beam-CTC + n-gram LM. One immutable model shared by all lines of a batch."""
 
     def __init__(self, vocab, alpha: float = ALPHA, beta: float = BETA,
                  beam_width: int = BEAM_WIDTH, lm_files: tuple = None,
-                 lock_codes: bool = True):
+                 lock_codes: bool = True, decoder: str = "auto"):
         """lm_files=(npz_path, uni_path) — явные файлы LM (напр. пер-язычная кир-LM);
         None = русская LM по умолчанию (_resolve_lm_files).
         lock_codes=True — буквенно-цифровые коды (номера/счета/ИНН/серии/VIN) берутся из
         акустики, LM их не искажает (см. code_lock.py). Отключить: lock_codes=False."""
+        validate_decoder(decoder, lm=False)
         self.beam_width = int(beam_width)
+        if self.beam_width < 1 or not np.isfinite([alpha, beta]).all():
+            raise ValueError("Expected positive beam_width and finite alpha/beta")
         self.chars = list(vocab)                    # для акустического greedy (code-lock)
         self.lock_codes = bool(lock_codes)
-        labels = [""] + list(vocab)                 # index 0 = CTC blank
+        if len(set(self.chars)) != len(self.chars) or "" in self.chars:
+            raise ValueError("Expected unique non-blank vocabulary entries")
+        module = native_module(decoder)
+        try:
+            self._load(module, lm_files, alpha, beta)
+        except MemoryError:
+            raise
+        except Exception as exc:
+            raise DecoderLoadError(f"Cannot load beam language model: {exc}") from exc
+        self.backend = "rust" if self.native is not None else "python"
+
+    def _load(self, module, lm_files, alpha, beta):
+        labels = [""] + self.chars                 # index 0 = CTC blank
         npz_path, uni_path = lm_files if lm_files else _resolve_lm_files()
         size_mb = os.path.getsize(npz_path) / 1e6
 
         # Нативный (Rust) декодер, если установлен пакет occular_decode: страница считается
         # параллельно за один вызов (GIL отпущен), файлы LM отображаются в память (общие меж воркерами).
-        self.native = _build_native(labels, npz_path, uni_path, alpha, beta, self.beam_width)
+        self.native = _build_native(module, labels, npz_path, uni_path, alpha, beta, self.beam_width)
         if self.native is not None:
             self.decoder = None
             print(f"[occular] LM (native decoder): {Path(npz_path).name} ({size_mb:.0f} MB), "
@@ -149,20 +180,39 @@ class LMDecoder:
             return text
         return _lock_codes(text, greedy)
 
+    def _array(self, logits):
+        x = np.asarray(logits)
+        classes = len(self.chars) + 1
+        if x.ndim != 3 or x.shape[0] != 1 or x.shape[-1] != classes:
+            raise ValueError(f"Expected logits [1,T,{classes}], got {x.shape}")
+        data = np.ascontiguousarray(x[0], dtype=np.float32)
+        if not np.isfinite(data).all():
+            raise ValueError("Expected finite logits")
+        return data
+
     def decode(self, logits_1tc: np.ndarray) -> tuple:
         """logits [1,T,C] -> (text, confidence)."""
+        data = self._array(logits_1tc)
+        if not len(data):
+            return "", 0.0
         if self.native is not None:
-            text, logit_score = self.native.decode(np.ascontiguousarray(logits_1tc[0], np.float32))
-            return self._apply_lock(text, logits_1tc[0]), self._confidence(text, logit_score)
+            text, logit_score = _native_call(self.native.decode, data)
+            return self._apply_lock(text, data), self._confidence(text, logit_score)
 
-        lp = self._log_softmax(logits_1tc[0].astype(np.float32))
-        beams = self.decoder.decode_beams(lp, beam_width=self.beam_width)
+        lp = self._log_softmax(data)
+        try:
+            beams = self.decoder.decode_beams(lp, beam_width=self.beam_width)
+        except MemoryError:
+            raise
+        except Exception as exc:
+            raise DecoderInferenceError(f"Python decoding failed: {exc}") from exc
         if not beams:
             return "", 0.0
         top = beams[0]
+        _check_beam(top[0], top[-2])
         text = top[0]                                    # (text, logit_score, combined_score)
         logit_score = float(top[-2])                     # акустический score пути (без LM), ≤ 0
-        return self._apply_lock(text, logits_1tc[0]), self._confidence(text, logit_score)
+        return self._apply_lock(text, data), self._confidence(text, logit_score)
 
     def decode_many(self, logits_list) -> list:
         """Список [1,T,C] -> список (text, confidence).
@@ -172,11 +222,14 @@ class LMDecoder:
         """
         if self.native is None:
             return [self.decode(lg) for lg in logits_list]
-        batch = [np.ascontiguousarray(lg[0], np.float32) for lg in logits_list]
-        if hasattr(self.native, "decode_batch_greedy"):
-            # акустическое greedy для замка кодов считает нативный декодер в той же параллельной задаче:
-            # numpy-argmax по строке под GIL был самой дорогой последовательной частью (≈13 мс на 1228 строк)
-            return [(self._lock_with(t, g), self._confidence(t, s))
-                    for t, s, g in self.native.decode_batch_greedy(batch)]
-        return [(self._apply_lock(t, lg[0]), self._confidence(t, s))
-                for (t, s), lg in zip(self.native.decode_batch(batch), logits_list)]
+        batch = [self._array(lg) for lg in logits_list]
+        if not batch:
+            return []
+        if any(not len(x) for x in batch):
+            valid = iter(self._native_batch([x for x in batch if len(x)]))
+            return [next(valid) if len(x) else ("", 0.0) for x in batch]
+        return self._native_batch(batch)
+
+    def _native_batch(self, batch):
+        records = _native_call(self.native.decode_batch_greedy, batch)
+        return [(self._lock_with(t, g), self._confidence(t, s)) for t, s, g in records]
