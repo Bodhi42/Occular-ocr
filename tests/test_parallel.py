@@ -23,8 +23,13 @@ def test_auto_workers_bounds(monkeypatch):
 def test_processes_safe_requires_main_guard(tmp_path, monkeypatch):
     guarded = tmp_path / "a.py"; guarded.write_text('if __name__ == "__main__":\n    run()\n')
     plain = tmp_path / "b.py"; plain.write_text("run()\n")
-    monkeypatch.setitem(sys.modules, "__main__", types.SimpleNamespace(__file__=str(guarded)))
-    assert P.processes_safe()
+    seen = []
+    main = types.ModuleType("__main__")
+    main.__file__ = str(guarded)
+    main.run = lambda: seen.append(P.processes_safe())
+    monkeypatch.setitem(sys.modules, "__main__", main)
+    exec(compile(guarded.read_text(), main.__file__, "exec"), vars(main))
+    assert seen == [True]
     monkeypatch.setattr(P, "_warned", False)
     monkeypatch.setitem(sys.modules, "__main__", types.SimpleNamespace(__file__=str(plain)))
     with pytest.warns(RuntimeWarning, match="__main__"):

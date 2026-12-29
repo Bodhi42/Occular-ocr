@@ -39,8 +39,19 @@ def test_letter_in_code_protected():
 
 
 def test_inn_kpp_digits_kept():
-    out = _guarantee("ИНН/КПП организации", "ИНН2/КПП3 организации")
-    assert "ИНН2" in out and "КПП3" in out
+    greedy = "ИНН1234567890/КПП123456789 организации"
+    assert _guarantee("ИНН/КПП организации", greedy) == greedy
+
+
+def test_digit_ratio_boundary():
+    # The decoder protects codes with at least two digits and a share >= 50%.
+    # The slash is a separator and does not count as a letter.
+    beam = "ИНН/КПП организации"
+    assert cl.lock_codes(beam, "ИНН2/КПП3 организации") == beam
+    assert cl.lock_codes(beam, "ИНН12/КПП345 организации") == beam
+    assert _guarantee(beam, "ИНН123/КПП456 организации") == "ИНН123/КПП456 организации"
+    assert cl.lock_codes("A", "A1") == "A"
+    assert cl.lock_codes("A", "A12") == "A12"
 
 
 def test_plain_word_still_corrected():
