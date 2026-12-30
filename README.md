@@ -42,21 +42,15 @@ It combines DBNet line detection with SVTR recognition and a language model. Ins
 
 ## Why Occular-OCR
 
-The OpenDocs chart compares character error rates on the same 113 pages.
-It records an earlier printed OCR benchmark. It does not measure this release or handwriting.
+On printed Russian documents, Occular-OCR 0.6.1 ranked **second out of 14 systems by character error rate** (CER 12.216%) and **fifth by word error rate** (WER 24.450%).
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/benchmark_opendocs_dark.png">
-    <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/benchmark_opendocs.png" width="90%" alt="opendocs page-level benchmark — Occular-OCR ranks #1 by character error rate against large vision-language models, Yandex Vision, Surya, Tesseract, RapidOCR and others">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/benchmark_ocr_061_dark.png">
+    <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/benchmark_ocr_061.png" width="90%" alt="CER and WER for 14 systems. Qwen3-VL-30B has the lowest CER, followed by Occular-OCR 0.6.1.">
   </picture>
 </p>
-<p align="center"><sub>Character error rate (per-page mean, capped) on <b>113 real Russian document pages</b>, scored against an independent, per-page ground truth built with Fable. Lower is better.</sub></p>
-
-The pages are a cross-section of everyday Russian paperwork — powers of attorney, bank
-statements, invoices and VAT invoices, passports and IDs, contracts, certificates, applications
-and receipts. Because every page is a genuine document carrying private individuals' personal
-data, **the benchmark itself is not published.**
+<p align="center"><sub>Systems are sorted by CER. Lower is better for both metrics.</sub></p>
 
 - **Russian language model.** The default beam decoder uses word context. Use `lm=False` for greedy decoding.
 - **Two printed recognizers.** The compact `svtr_lcnet` is the default. Select `recognizer="svtr_t"` for the larger model.
@@ -652,21 +646,15 @@ DBNet находит строки, SVTR распознаёт их, а языко
 
 ## Почему Occular-OCR
 
-График OpenDocs сравнивает долю ошибок в символах на одних и тех же 113 страницах.
-Это исторический тест печатного OCR. Он не измеряет качество этой версии или рукописи.
+В тесте на печатных русскоязычных документах Occular-OCR 0.6.1 занял **2-е место из 14 по доле ошибок в символах** (CER 12,216%) и **5-е по доле ошибок в словах** (WER 24,450%).
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/benchmark_opendocs_dark.png">
-    <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/benchmark_opendocs.png" width="90%" alt="Постраничный бенчмарк opendocs — Occular-OCR на 1-м месте по ошибке символов против больших vision-language моделей, Yandex Vision, Surya, Tesseract, RapidOCR и других">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/benchmark_ocr_061_dark.png">
+    <img src="https://raw.githubusercontent.com/Bodhi42/Occular-ocr/main/assets/benchmark_ocr_061.png" width="90%" alt="Сравнение 14 систем по CER и WER. По CER лидирует Qwen3-VL-30B, за ним идёт Occular-OCR 0.6.1.">
   </picture>
 </p>
-<p align="center"><sub>Ошибка символов (средняя по страницам, с отсечкой) на <b>113 реальных страницах русских документов</b>, против независимой постраничной эталонной разметки, сделанной с помощью Fable. Меньше — лучше.</sub></p>
-
-Страницы — срез повседневного российского документооборота: доверенности, банковские выписки,
-счета и счёта-фактуры, паспорта и удостоверения, договоры, свидетельства, заявления и чеки.
-Поскольку каждая страница — настоящий документ с персональными данными физлиц, **сам бенчмарк
-не публикуется.**
+<p align="center"><sub>Системы отсортированы по CER. Для обеих метрик чем меньше значение, тем лучше.</sub></p>
 
 - **Русская языковая модель.** Декодер по умолчанию учитывает контекст. Для жадного декодирования укажите `lm=False`.
 - **Два печатных распознавателя.** По умолчанию работает компактная модель `svtr_lcnet`. Для более крупной модели укажите `recognizer="svtr_t"`.
